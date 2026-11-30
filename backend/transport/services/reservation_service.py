@@ -260,6 +260,29 @@ def terminer_paiement(reference_evex, nouveau_statut):
     return run_in_transaction(finish)
 
 
+def etendre_expiration_apres_initiation(reference_evex):
+    """Accorde une seule extension après une tentative fournisseur réelle."""
+    def extend():
+        reservation = Reservation.objects.select_for_update().get(
+            reference_evex=reference_evex,
+        )
+        if (
+            reservation.statut_paiement != Reservation.STATUT_EN_ATTENTE
+            or reservation.payment_extension_used
+        ):
+            return reservation
+
+        reservation.expires_at = max(
+            reservation.expires_at,
+            timezone.now(),
+        ) + timedelta(minutes=settings.SIEGE_PAYMENT_EXTENSION_MINUTES)
+        reservation.payment_extension_used = True
+        reservation.save(update_fields=['expires_at', 'payment_extension_used'])
+        return reservation
+
+    return run_in_transaction(extend)
+
+
 def liberer_siege(siege_id):
     logger.info("Seat release requested siege=%s", siege_id)
     def release():
@@ -280,11 +303,16 @@ def liberer_siege(siege_id):
     return run_in_transaction(release)
 
 
-def liberer_sieges_expires():
-    references = list(Reservation.objects.filter(
+def liberer_sieges_expires(*, voyage_id=None, numero_siege=None):
+    reservations = Reservation.objects.filter(
         statut_paiement=Reservation.STATUT_EN_ATTENTE,
         expires_at__lte=timezone.now(),
-    ).values_list('reference_evex', flat=True))
+    )
+    if voyage_id is not None:
+        reservations = reservations.filter(voyage_id=voyage_id)
+    if numero_siege is not None:
+        reservations = reservations.filter(siege__numero=numero_siege)
+    references = list(reservations.values_list('reference_evex', flat=True))
     count = 0
     for reference in references:
         reservation = terminer_paiement(reference, Reservation.STATUT_EXPIRE)

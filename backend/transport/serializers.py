@@ -18,6 +18,7 @@ from .services.seat_inventory import (
     occupied_booking_seat_numbers,
 )
 from .services.qr_tokens import build_qr_payload
+from .services.booking_policy import booking_is_closed
 import unicodedata
 import re
 from datetime import datetime, timedelta
@@ -900,8 +901,7 @@ class ScheduledTripSerializer(serializers.ModelSerializer):
     def get_booking_closed(self, obj):
         if self._is_safety_blocked(obj):
             return True
-        departure_datetime = self._get_departure_datetime(obj)
-        return departure_datetime < timezone.now() + timedelta(hours=1)
+        return booking_is_closed(obj)
 
     def get_safety_blocked(self, obj):
         return self._is_safety_blocked(obj)

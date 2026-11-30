@@ -31,6 +31,10 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 | Phase 2 - P1-11 signatures webhooks entrants | orchestrateur | PARTIEL SECURISE | Backend cible paiements 20/20; suite complete 147/147 dont 1 ignore PostgreSQL | Les deux routes exigent un HMAC et echouent en 401 si secret/signature absent. Anti-rejeu horodate et stockage durable restent a faire. |
 | Phase 2 - confidentialite des logs reservation | orchestrateur | FAIT POUR LE FLUX BOOKING | Backend regression 32/32; test interdit nom/e-mail/telephone dans les logs | Requete/reponse completes retirees; seuls action, identifiants techniques, statut et compteurs sont journalises. Revue globale des logs fournisseurs encore a poursuivre. |
 | Phase 2 - hook Git post-commit | orchestrateur | FAIT / SYNTAXE NON VERIFIEE | Opt-in present; masquage d'echec absent | Aucun push par defaut; `EVEX_AUTO_PUSH=1` requis. Aucun commit ni push execute. Shell indisponible pour `sh -n`. |
+| Phase 2 - P1-03 verrou siege 5+2 minutes | orchestrateur | FAIT HORS ORCHESTRATION PERIODIQUE | Backend cible 28/28; check/migrations OK | GET siege sans mutation; purge a la tentative et commande planifiable; extension configurable de 2 minutes appliquee une seule fois apres initiation fournisseur. Celery reste absent. |
+| Phase 2 - P1-06 fermeture reservation | orchestrateur | FAIT PAR DEFAUT GLOBAL | Backend cible 21/21; check/migrations OK | Politique centralisee et configurable a 30 minutes, appliquee aux canaux Booking et paiement mobile. Surcharge par compagnie reste a modeliser. |
+| Phase 2 - deploiement et healthchecks | orchestrateur | FAIT HORS BUILD IMAGE | Backend cible 8/8; `check --deploy` production simulee OK; JSON/YAML OK | Liveness sans DB, readiness avec DB, Docker non-root et collectstatic bloquant; Render/Railway utilisent readiness. Docker Desktop arrete: build/check image NON VERIFIE. |
+| Phase 2 - portee ESLint | orchestrateur | FAIT POUR LA MESURE / CORRECTIONS A POURSUIVRE | `npm run lint`: 440 problemes applicatifs (424 erreurs, 16 avertissements) | Environnements, backend, builds et artefacts exclus de facon ciblee. Aucune regle desactivee; dette principale `no-explicit-any` mesuree mais non corrigee globalement. |
 | References complementaires erreurs/securite | orchestrateur | LU / INTEGRE PARTIELLEMENT | Extraction complete et controle visuel de 6 pages representatives | Documents v1.0 marques « proposition a valider ». Application immediate des exigences compatibles (francais, moindre privilege, cloisonnement, revocation); contrat d'erreur global, 2FA et politique de mot de passe en attente de validation. |
 
 ## Points ouverts intangibles
@@ -153,6 +157,16 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 - Regression `manage.py test transport.test_booking_payment_gate payments.tests transport.test_mobile_payment_tickets transport.test_security_commands --noinput`: SUCCES, 32/32 en 35,652 s; `manage.py check` et `git diff --check`: SUCCES.
 - `.husky/post-commit` sort sans action par defaut et exige `EVEX_AUTO_PUSH=1`; le `|| true` qui masquait l'echec a ete retire. Verification statique: opt-in present, masquage absent. Syntaxe shell: NON VERIFIEE, aucun `sh.exe` disponible.
 - Regression backend finale `manage.py test --noinput`: SUCCES, 147 tests en 191,820 s, dont 1 test transactionnel PostgreSQL ignore.
+
+## Validation P1-03, P1-06 et deploiement du 30/11/2026
+
+- P1-03: `manage.py test transport.test_reservation_expiry transport.test_mobile_payment_tickets transport.test_unified_seat_inventory --noinput`: SUCCES, 28/28 en 32,958 s; `check` et `makemigrations --check --dry-run`: SUCCES.
+- `GET /api/sieges/{voyage}/` est strictement en lecture. La purge ciblee s'execute avant une nouvelle tentative; `release_expired_seats` permet l'orchestration periodique. La migration additive `transport.0019` trace l'extension fournisseur unique.
+- P1-06: `manage.py test transport.test_booking_cutoff transport.test_reservation_expiry transport.test_mobile_payment_tickets --noinput`: SUCCES, 21/21 en 38,890 s. Les deux canaux acceptent a 45 minutes et ferment a 20 minutes avec un seuil `BOOKING_CUTOFF_MINUTES=30`.
+- Deploiement: `manage.py test togotrans_api.test_health transport.test_booking_cutoff transport.test_reservation_expiry --noinput`: SUCCES, 8/8; `manage.py check --deploy` avec `DEBUG=False` et secret factice long: SUCCES, 0 probleme; Render YAML et Railway JSON: parse OK.
+- Dockerfile: utilisateur non-root, liveness et `collectstatic` sans `|| true`. Validation par moteur Docker: NON VERIFIEE, Docker Desktop n'est pas demarre.
+- ESLint: la portee exclut seulement les environnements, builds, backend et artefacts. `npm run lint`: ECHEC reel, 424 erreurs et 16 avertissements applicatifs; aucune regle ni aucun test n'a ete desactive.
+- Regression globale apres ces lots: `manage.py test --noinput`: SUCCES, 155 tests en 297,099 s, dont 1 test transactionnel PostgreSQL ignore; web `npm test -- --run`: SUCCES 31/31; mobile `tsc --noEmit`: SUCCES; `npm run build`: SUCCES en 15,91 s avec avertissement chunk 1 492,73 kB; plan de migration et `git diff --check`: SUCCES.
 
 ## Livrables de phase 1
 

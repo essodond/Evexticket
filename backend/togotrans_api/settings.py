@@ -346,6 +346,12 @@ QOSPAY_CLIENT_ID = config(
 
 # Reservation temporaire des sieges
 SIEGE_EXPIRY_MINUTES = config('SIEGE_EXPIRY_MINUTES', default=5, cast=int)
+SIEGE_PAYMENT_EXTENSION_MINUTES = config(
+    'SIEGE_PAYMENT_EXTENSION_MINUTES',
+    default=2,
+    cast=int,
+)
+BOOKING_CUTOFF_MINUTES = config('BOOKING_CUTOFF_MINUTES', default=30, cast=int)
 
 # Intelligence assistée EVEX.
 # La clé reste exclusivement côté Django. Le mode fallback conserve les fonctions

@@ -20,6 +20,7 @@ from django.urls import path, include
 from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
+from .health import liveness, readiness
 
 # En production, le schema Swagger/Redoc ne doit pas etre expose publiquement :
 # il documente en detail la surface d'API interne. Seul le staff Django peut y acceder hors DEBUG.
@@ -39,6 +40,8 @@ schema_view = get_schema_view(
 )
 
 urlpatterns = [
+    path('health/live/', liveness, name='health-live'),
+    path('health/ready/', readiness, name='health-ready'),
     path('admin/', admin.site.urls),
     path('api/', include('transport.urls')),
     path('api/payments/', include('payments.urls')),

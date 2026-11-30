@@ -49,6 +49,7 @@ from .services.access import (
 from .services.safety import is_incident_reportable_now
 from .services.seat_inventory import occupied_booking_seat_numbers
 from .services.qr_tokens import build_qr_payload
+from .services.booking_policy import booking_is_closed
 from .ticketing import paid_legacy_bookings
 
 logger = logging.getLogger(__name__)
@@ -1608,10 +1609,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         scheduled_trip_id = request.data.get('scheduled_trip')
         logger.info('Booking creation requested scheduled_trip=%s', scheduled_trip_id)
         scheduled_trip = ScheduledTrip.objects.get(pk=scheduled_trip_id)
-        departure_datetime = timezone.make_aware(
-            datetime.combine(scheduled_trip.date, scheduled_trip.trip.departure_time)
-        )
-        if departure_datetime <= timezone.now() + timedelta(hours=1):
+        if booking_is_closed(scheduled_trip):
             return Response(
                 {
                     'detail': 'Les réservations sont fermées pour ce trajet car le départ est imminent.'
@@ -1934,15 +1932,11 @@ class InitierPaiementView(APIView):
         except (ScheduledTrip.DoesNotExist, ValueError, TypeError):
             return Response({'erreur': 'VOYAGE_INTROUVABLE'}, status=status.HTTP_404_NOT_FOUND)
 
-        departure_datetime = timezone.make_aware(
-            datetime.combine(voyage.date, voyage.trip.departure_time),
-            timezone.get_current_timezone(),
-        )
         if (
             not voyage.is_active
             or not voyage.trip.is_active
             or not voyage.trip.company.is_active
-            or departure_datetime <= timezone.now() + timedelta(hours=1)
+            or booking_is_closed(voyage)
         ):
             return Response(
                 {
@@ -1992,6 +1986,11 @@ class InitierPaiementView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        reservation_service.liberer_sieges_expires(
+            voyage_id=voyage_id,
+            numero_siege=numero_siege,
+        )
+
         reservation = Reservation.objects.filter(
             user=request.user,
             voyage=voyage,
@@ -2024,6 +2023,7 @@ class InitierPaiementView(APIView):
                 'operateur': reservation.operateur.lower(),
                 'siege': reservation.siege.numero,
                 'expires_dans': 'paiement déjà initié',
+                'expires_at': reservation.expires_at,
                 'reutilisee': True,
             })
 
@@ -2067,6 +2067,9 @@ class InitierPaiementView(APIView):
             if not paiement.get('succes'):
                 if paiement.get('indetermine'):
                     qos_started_or_unknown = True
+                    reservation = reservation_service.etendre_expiration_apres_initiation(
+                        reservation.reference_evex,
+                    )
                     return Response({
                         'reference_evex': reservation.reference_evex,
                         'transaction_id': reservation.reference_evex,
@@ -2076,6 +2079,7 @@ class InitierPaiementView(APIView):
                         'operateur': reservation.operateur.lower(),
                         'siege': numero_siege,
                         'expires_dans': '5 minutes',
+                        'expires_at': reservation.expires_at,
                         'confirmation': 'en_attente',
                     }, status=status.HTTP_202_ACCEPTED)
                 reservation_service.terminer_paiement(
@@ -2088,6 +2092,9 @@ class InitierPaiementView(APIView):
                 )
 
             qos_started_or_unknown = True
+            reservation = reservation_service.etendre_expiration_apres_initiation(
+                reservation.reference_evex,
+            )
             reservation.transaction_id_qos = paiement.get('transaction_id')
             reservation.reference_qos = paiement.get('reference_qos')
             reservation.save(update_fields=['transaction_id_qos', 'reference_qos'])
@@ -2100,6 +2107,7 @@ class InitierPaiementView(APIView):
                 'operateur': reservation.operateur.lower(),
                 'siege': numero_siege,
                 'expires_dans': '5 minutes',
+                'expires_at': reservation.expires_at,
             })
         except reservation_service.SafetyBookingSuspended:
             if reservation is not None:
@@ -2125,6 +2133,7 @@ class InitierPaiementView(APIView):
                     'operateur': reservation.operateur.lower(),
                     'siege': numero_siege,
                     'expires_dans': '5 minutes',
+                    'expires_at': reservation.expires_at,
                     'confirmation': 'en_attente',
                 }, status=status.HTTP_202_ACCEPTED)
             if reservation is not None:
@@ -2293,9 +2302,6 @@ class SiegesView(APIView):
 
     def get(self, request, voyage_id, *args, **kwargs):
         from .models import Siege
-        from .services import reservation_service
-
-        reservation_service.liberer_sieges_expires()
         sieges = list(Siege.objects.filter(voyage_id=voyage_id).order_by('numero'))
         resume = {
             'total': len(sieges),
