@@ -1,7 +1,11 @@
 #!/bin/sh
 . "$(dirname "$0")/_/husky.sh"
-# Auto-push after local commit unless SKIP_AUTO_PUSH is set or on main branch
+# Aucun push implicite. L'activation doit être volontaire pour chaque environnement.
+if [ "${EVEX_AUTO_PUSH:-0}" != "1" ]; then
+  exit 0
+fi
+
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-if [ -z "$SKIP_AUTO_PUSH" ] && [ "${BRANCH}" != "main" ]; then
-  git push origin HEAD || true
+if [ "${BRANCH}" != "main" ]; then
+  git push origin HEAD
 fi

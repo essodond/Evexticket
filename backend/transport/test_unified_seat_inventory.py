@@ -145,7 +145,9 @@ class UnifiedSeatInventoryTests(TestCase):
         )
 
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Booking.objects.get(pk=created.data['id']).seat_number, '3')
+        booking = Booking.objects.get(pk=created.data['id'])
+        self.assertEqual(booking.seat_number, '3')
+        self.assertEqual(booking.status, 'pending')
         self.assertEqual(outside_capacity.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('seat_number', outside_capacity.data)
 

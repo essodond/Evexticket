@@ -1,3 +1,7 @@
+if __name__ != '__main__':
+    import unittest
+    raise unittest.SkipTest('Script diagnostique manuel, hors suite automatisée.')
+
 import os, django, json
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'togotrans_api.settings')
 django.setup()

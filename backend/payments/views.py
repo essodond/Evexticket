@@ -3,16 +3,14 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from .models import Transaction
-from .serializers import (
-    TransactionSerializer,
-    TransactionStatusRequestSerializer,
-)
+from .serializers import TransactionStatusRequestSerializer
 from .services import (
     check_transaction_status,
 )
@@ -43,35 +41,64 @@ class PaymentView(APIView):
 class TransactionStatusView(APIView):
     """Endpoint mobile pour verifier le statut d'une transaction."""
 
-    permission_classes = [AllowAny]
-    authentication_classes = []
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
+
+    @staticmethod
+    def _canonical_phone(value):
+        digits = ''.join(character for character in str(value or '') if character.isdigit())
+        if len(digits) == 8:
+            return f'228{digits}'
+        return digits
 
     def post(self, request):
         serializer = TransactionStatusRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         transref = serializer.validated_data['transref']
 
+        transaction = Transaction.objects.filter(transref=transref).first()
+        if transaction is None:
+            return Response(
+                {'detail': 'Transaction introuvable.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        profile = getattr(request.user, 'profile', None)
+        owns_transaction = (
+            profile
+            and profile.phone
+            and self._canonical_phone(profile.phone)
+            == self._canonical_phone(transaction.phone)
+        )
+        if not request.user.is_staff and not owns_transaction:
+            return Response(
+                {'detail': 'Transaction introuvable.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
         try:
-            transaction, qos_response = check_transaction_status(transref)
+            transaction, _ = check_transaction_status(transref)
         except Transaction.DoesNotExist:
             return Response(
                 {'detail': 'Transaction introuvable.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        except requests.RequestException as exc:
+        except requests.RequestException:
             return Response(
-                {'detail': 'Impossible de contacter QosPay.', 'error': str(exc)},
+                {'detail': 'Impossible de vérifier le paiement pour le moment.'},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
-        except ImproperlyConfigured as exc:
+        except ImproperlyConfigured:
             return Response(
-                {'detail': 'Configuration QosPay incomplete.', 'error': str(exc)},
+                {'detail': 'Impossible de vérifier le paiement pour le moment.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
         return Response({
-            'transaction': TransactionSerializer(transaction).data,
-            'qospay_response': qos_response,
+            'transaction': {
+                'transref': transaction.transref,
+                'status': transaction.status,
+                'updated_at': transaction.updated_at,
+            },
         })
 
 
@@ -84,6 +111,15 @@ class QosPayWebhookView(APIView):
     throttle_classes = [QosWebhookRateThrottle]
 
     def post(self, request):
+        from transport.services import qos_service
+
+        signature = request.headers.get('X-QOS-Signature')
+        if not qos_service.valider_signature_webhook(request.body, signature):
+            return Response(
+                {'detail': 'Signature webhook invalide.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         payload = request.data
         transref = (
             payload.get('transref')
@@ -102,7 +138,7 @@ class QosPayWebhookView(APIView):
         # référence EVEX comme transref : les traiter ici évite qu'un billet
         # confirmé reste invisible lorsque l'application est fermée.
         from transport.models import Reservation
-        from transport.services import qos_service, reservation_service
+        from transport.services import reservation_service
 
         reservation = Reservation.objects.filter(reference_evex=transref).first()
         if reservation:

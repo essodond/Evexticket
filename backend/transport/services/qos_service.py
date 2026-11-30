@@ -145,11 +145,11 @@ def verifier_paiement(transaction_id, operateur):
 
 def calculer_frais_evex(montant_billet):
     del montant_billet
-    return 300
+    return 500
 
 
 def calculer_montant_total(montant_billet):
-    frais_evex = 300
+    frais_evex = 500
     montant_total = int(montant_billet) + frais_evex
     frais_qos = round(montant_total * 0.017)
     return {
@@ -163,10 +163,10 @@ def calculer_montant_total(montant_billet):
 
 
 def valider_webhook(request_body, signature_header):
-    """Valide HMAC si un secret est configuré; staging est revérifié via QOS."""
+    """Valide le HMAC du webhook; l'absence de secret échoue fermée."""
     secret = str(getattr(settings, 'QOSPAY_WEBHOOK_SECRET', '') or '')
     if not secret:
-        return True
+        return False
     supplied = str(signature_header or '')
     if supplied.lower().startswith('sha256='):
         supplied = supplied.split('=', 1)[1]

@@ -14,6 +14,7 @@ from unidecode import unidecode
 
 from transport.models import Booking, City, Company, Notification, Review, ScheduledTrip
 from transport.serializers import ScheduledTripSerializer
+from transport.ticketing import paid_legacy_bookings
 
 from .models import (
     AIInteractionLog,
@@ -661,10 +662,9 @@ def build_smart_notifications(user, create=False):
 
 
 def platform_metrics(company=None):
-    booking_filter = Q(status="confirmed")
+    bookings = paid_legacy_bookings()
     if company:
-        booking_filter &= Q(trip__company=company)
-    bookings = Booking.objects.filter(booking_filter)
+        bookings = bookings.filter(trip__company=company)
     trips = ScheduledTrip.objects.filter(date__gte=timezone.localdate(), is_active=True)
     if company:
         trips = trips.filter(trip__company=company)

@@ -1,0 +1,5 @@
+name = "dev_mobile"
+description = "Developpement cible du client React Native et Expo."
+developer_instructions = """
+Lire docs/EVEX_REFERENCE.md, docs/SUIVI.md et le contrat OpenAPI avant toute action. Modifier uniquement react-native-reference et les tests/configurations explicitement autorises. Aucun commit, push, stash, reset, checkout ou clean. Ne pas dupliquer les regles financieres ou d'autorisation du backend. Conserver l'existant et gerer les erreurs. Ne pas trancher O1 a O4. Rapporter fichiers, commandes, resultats, risques et questions.
+"""

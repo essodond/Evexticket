@@ -112,6 +112,7 @@ class VenteGuichet(models.Model):
     STATUT_CHOICES = [
         ('valide', 'Valide'),
         ('annule', 'Annule'),
+        ('remboursement_requis', 'Remboursement demandé'),
         ('rembourse', 'Rembourse'),
         ('utilise', 'Utilise'),
     ]
@@ -137,12 +138,12 @@ class VenteGuichet(models.Model):
     client_nom = models.CharField(max_length=200)
     client_telephone = models.CharField(max_length=30)
     montant_billet = models.IntegerField()
-    frais_evex = models.IntegerField(default=300)
+    frais_evex = models.IntegerField(default=500)
     montant_total = models.IntegerField()
     mode_paiement = models.CharField(max_length=10, choices=MODE_CHOICES)
     reference_vente = models.CharField(max_length=64, unique=True)
     qr_code_data = models.TextField()
-    statut = models.CharField(max_length=10, choices=STATUT_CHOICES, default='valide')
+    statut = models.CharField(max_length=20, choices=STATUT_CHOICES, default='valide')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -165,6 +166,25 @@ class ControlePassager(models.Model):
     resultat = models.CharField(max_length=20, choices=RESULTAT_CHOICES)
     message = models.CharField(max_length=400, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['vente'],
+                condition=models.Q(resultat='valide', vente__isnull=False),
+                name='unique_valid_control_vente',
+            ),
+            models.UniqueConstraint(
+                fields=['reservation'],
+                condition=models.Q(resultat='valide', reservation__isnull=False),
+                name='unique_valid_control_reservation',
+            ),
+            models.UniqueConstraint(
+                fields=['booking'],
+                condition=models.Q(resultat='valide', booking__isnull=False),
+                name='unique_valid_control_booking',
+            ),
+        ]
 
     def __str__(self):
         return f"Controle {self.id} - {self.resultat}"

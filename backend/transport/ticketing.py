@@ -1,11 +1,11 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
 from guichet.models import ControlePassager, VenteGuichet
 
-from .models import Booking, Reservation, ScheduledTrip, Siege
+from .models import Booking, Payment, Reservation, ScheduledTrip, Siege
 from .models.audit import log_action
 from .services.seat_inventory import booking_seat_is_occupied, occupied_booking_seat_numbers
 
@@ -15,14 +15,28 @@ TERMINAL_STATUSES = {
     'mobile': {
         Reservation.STATUT_ECHOUE,
         Reservation.STATUT_EXPIRE,
+        Reservation.STATUT_REMBOURSEMENT_REQUIS,
         Reservation.STATUT_REMBOURSE,
     },
-    'guichet': {'annule', 'rembourse', 'utilise'},
+    'guichet': {'annule', 'remboursement_requis', 'rembourse', 'utilise'},
 }
 
 
 def _as_number(value):
     return float(value or 0)
+
+
+def paid_legacy_bookings(queryset=None):
+    queryset = queryset if queryset is not None else Booking.objects.all()
+    exact_payment = Payment.objects.filter(
+        amount=OuterRef('total_price'),
+        booking_id=OuterRef('pk'),
+        status='completed',
+    )
+    return queryset.filter(
+        Exists(exact_payment),
+        status__in=['confirmed', 'completed'],
+    )
 
 
 def _route(trip):
@@ -147,7 +161,13 @@ def serialize_ticket(item, source):
     return payload
 
 
-def ticket_collection(company=None, voyage=None, limit=500, valid_sales=False):
+def ticket_collection(
+    company=None,
+    voyage=None,
+    limit=500,
+    valid_sales=False,
+    agency=None,
+):
     booking_queryset = Booking.all_objects.select_related(
         'trip__company',
         'trip__departure_city',
@@ -177,9 +197,13 @@ def ticket_collection(company=None, voyage=None, limit=500, valid_sales=False):
         booking_queryset = booking_queryset.filter(scheduled_trip=voyage)
         reservation_queryset = reservation_queryset.filter(voyage=voyage)
         counter_queryset = counter_queryset.filter(voyage=voyage)
+    if agency is not None:
+        booking_queryset = booking_queryset.none()
+        reservation_queryset = reservation_queryset.none()
+        counter_queryset = counter_queryset.filter(agence=agency)
 
     if valid_sales:
-        booking_queryset = booking_queryset.filter(status__in=['confirmed', 'completed'])
+        booking_queryset = paid_legacy_bookings(booking_queryset)
         reservation_queryset = reservation_queryset.filter(
             statut_paiement=Reservation.STATUT_PAYE,
         )
@@ -227,7 +251,7 @@ def filter_ticket_collection(items, params):
     return items
 
 
-def _get_ticket(company, source, pk, for_update=False):
+def _get_ticket(company, source, pk, for_update=False, agency=None):
     manager = {
         'booking': Booking.all_objects,
         'mobile': Reservation.objects,
@@ -242,6 +266,10 @@ def _get_ticket(company, source, pk, for_update=False):
         'mobile': {'pk': pk, 'voyage__trip__company': company},
         'guichet': {'pk': pk, 'voyage__trip__company': company},
     }[source]
+    if agency is not None:
+        if source != 'guichet':
+            raise NotFound('Billet introuvable dans votre agence.')
+        filters['agence'] = agency
     item = manager.filter(**filters).first()
     if item is None:
         raise NotFound('Billet introuvable pour cette compagnie.')
@@ -331,6 +359,7 @@ def perform_ticket_action(
     reason='',
     changes=None,
     ip_address=None,
+    agency=None,
 ):
     if action not in {'cancel', 'refund', 'update'}:
         raise ValidationError({'detail': 'Action de billet inconnue.'})
@@ -339,7 +368,7 @@ def perform_ticket_action(
     if action in {'cancel', 'refund'} and not reason:
         raise ValidationError({'detail': 'Une justification est obligatoire.'})
 
-    item = _get_ticket(company, source, pk, for_update=True)
+    item = _get_ticket(company, source, pk, for_update=True, agency=agency)
     voyage = _ticket_voyage(item, source)
     if _ticket_is_used(item, source):
         raise ValidationError({'detail': 'Un billet déjà utilisé ne peut plus être modifié, annulé ou remboursé.'})
@@ -397,7 +426,7 @@ def perform_ticket_action(
             'updated_by',
         ])
         if action == 'refund':
-            item.payments.filter(status='completed').update(status='refunded')
+            item.payments.filter(status='completed').update(status='refund_pending')
     elif source == 'mobile':
         if item.statut_paiement in TERMINAL_STATUSES[source]:
             raise ValidationError({'detail': 'Ce billet est déjà clôturé.'})
@@ -407,7 +436,7 @@ def perform_ticket_action(
         }:
             raise ValidationError({'detail': 'Seul un billet payé peut être remboursé.'})
         item.statut_paiement = (
-            Reservation.STATUT_REMBOURSE
+            Reservation.STATUT_REMBOURSEMENT_REQUIS
             if action == 'refund'
             else Reservation.STATUT_EXPIRE
         )
@@ -415,13 +444,13 @@ def perform_ticket_action(
     else:
         if item.statut in TERMINAL_STATUSES[source]:
             raise ValidationError({'detail': 'Ce billet est déjà clôturé.'})
-        item.statut = 'rembourse' if action == 'refund' else 'annule'
+        item.statut = 'remboursement_requis' if action == 'refund' else 'annule'
         item.save(update_fields=['statut'])
 
     if not reconciliation_refund:
         _release_seat_if_unused(voyage, seat_number)
     recalculate_voyage_availability(voyage)
-    refreshed = _get_ticket(company, source, pk)
+    refreshed = _get_ticket(company, source, pk, agency=agency)
     serialized = serialize_ticket(refreshed, source)
     log_action(
         user=user,
@@ -429,7 +458,7 @@ def perform_ticket_action(
         instance=refreshed,
         old_values=old_values,
         new_values={
-            'operation': action,
+            'operation': 'refund_requested' if action == 'refund' else action,
             'reason': reason or 'Mise à jour des informations du passager',
             'actor_role': _actor_role(user),
             'source': source,
@@ -440,19 +469,26 @@ def perform_ticket_action(
         },
         ip_address=ip_address,
     )
+    if action == 'refund':
+        serialized['refund_status'] = 'requested'
     return serialized
 
 
-def ticket_audit_queryset(company):
+def ticket_audit_queryset(company, agency=None):
     booking_ids = Booking.all_objects.filter(
         trip__company=company,
     ).values_list('id', flat=True)
     reservation_ids = Reservation.objects.filter(
         voyage__trip__company=company,
     ).values_list('id', flat=True)
-    sale_ids = VenteGuichet.objects.filter(
+    sales = VenteGuichet.objects.filter(
         voyage__trip__company=company,
-    ).values_list('id', flat=True)
+    )
+    if agency is not None:
+        booking_ids = Booking.objects.none().values_list('id', flat=True)
+        reservation_ids = Reservation.objects.none().values_list('id', flat=True)
+        sales = sales.filter(agence=agency)
+    sale_ids = sales.values_list('id', flat=True)
     from .models import AuditLog
     return AuditLog.objects.select_related('user').filter(
         Q(model_name='Booking', object_id__in=[str(value) for value in booking_ids])

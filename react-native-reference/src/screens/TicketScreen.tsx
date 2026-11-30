@@ -68,17 +68,9 @@ export default function TicketScreen({ navigation, route }: Props) {
   const rawCompanyId =
     tripInfo.company || ticketData.company_id || ticketData.trip_company_id;
   const companyId = rawCompanyId == null ? null : String(rawCompanyId);
-  const qrPayload = JSON.stringify({
-    type: 'EVEX_TICKET',
-    reference: ticketNumber,
-    booking_id: ticketData.booking_id || ticketData.id || null,
-    passenger: passengerName,
-    seat: seatNumber,
-    company: companyName,
-    departure: fromCity,
-    arrival: toCity,
-    date: dateLabel,
-  });
+  const qrPayload = ticketData.qr_payload
+    ? JSON.stringify(ticketData.qr_payload)
+    : null;
 
   // Capturer le ticket en image
   const captureTicket = async (): Promise<string | null> => {
@@ -285,14 +277,18 @@ export default function TicketScreen({ navigation, route }: Props) {
 
             <View style={styles.ticketQR}>
               <Text style={styles.qrLabel}>Scannez ce code à la gare</Text>
-              <View style={styles.qrCodeContainer}>
-                <QRCode
-                  value={qrPayload}
-                  size={qrSize}
-                  backgroundColor={COLORS.white}
-                  color={COLORS.black}
-                />
-              </View>
+              {qrPayload ? (
+                <View style={styles.qrCodeContainer}>
+                  <QRCode
+                    value={qrPayload}
+                    size={qrSize}
+                    backgroundColor={COLORS.white}
+                    color={COLORS.black}
+                  />
+                </View>
+              ) : (
+                <Text style={styles.qrNote}>QR indisponible : actualisez vos billets après confirmation du paiement.</Text>
+              )}
               <Text style={styles.qrReference}>{ticketNumber}</Text>
               <Text style={styles.qrNote}>
                 Présentez ce QR code au chauffeur ou à l'agent de la compagnie avant l'embarquement

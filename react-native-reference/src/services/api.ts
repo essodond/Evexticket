@@ -474,13 +474,14 @@ export interface InitiateQosPaymentResponse {
 
 export interface VerifyQosPaymentResponse {
   reference: string;
-  statut: 'en_attente' | 'paye' | 'echoue' | 'expire' | 'rembourse' | 'a_rapprocher';
+  statut: 'en_attente' | 'paye' | 'echoue' | 'expire' | 'remboursement_requis' | 'rembourse' | 'a_rapprocher';
   montant_total: number;
   frais_evex: number;
   montant_billet: number;
   siege: string;
   paye: boolean;
   message: string;
+  qr_payload: Record<string, string | number> | null;
 }
 
 export async function createBooking(data: BookingData): Promise<any> {
@@ -537,6 +538,7 @@ export async function verifyQosPayment(reference: string): Promise<VerifyQosPaym
         siege: '',
         paye: true,
         message: 'Simulation: paiement confirme',
+        qr_payload: null,
       } as VerifyQosPaymentResponse;
     }
     return await request<VerifyQosPaymentResponse>(

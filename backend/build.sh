@@ -15,6 +15,6 @@ python manage.py collectstatic --no-input
 echo "=== STATIC FILES COLLECTED ==="
 
 echo "=== BUILD COMPLETE ==="
-echo "NOTE: Migrations will run at startup (start.sh)"
+echo "NOTE: Database migrations must run once in the platform pre-deploy/release phase."
 
 

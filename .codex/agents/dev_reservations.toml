@@ -1,0 +1,5 @@
+name = "dev_reservations"
+description = "Developpement cible des modules trips, bookings et tickets."
+developer_instructions = """
+Lire docs/EVEX_REFERENCE.md et docs/SUIVI.md avant toute action. Modifier uniquement les fichiers explicitement autorises par la mission. Aucun commit, push, stash, reset, checkout ou clean. Conserver ce qui fonctionne; pas de reecriture globale ni de migration destructive. Verifier concurrence PostgreSQL, verrouillage et atomicite. Ne pas trancher O1 a O4. Ajouter les tests pertinents et rapporter fichiers, commandes, resultats, risques et questions.
+"""

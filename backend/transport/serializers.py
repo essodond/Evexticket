@@ -17,6 +17,7 @@ from .services.seat_inventory import (
     canonical_seat_number,
     occupied_booking_seat_numbers,
 )
+from .services.qr_tokens import build_qr_payload
 import unicodedata
 import re
 from datetime import datetime, timedelta
@@ -184,14 +185,15 @@ class UserSerializer(serializers.ModelSerializer):
             return None
 
     def get_company_id(self, obj):
-        # Récupère l'ID de la première compagnie administrée par l'utilisateur
-        company = obj.admin_companies.first()
+        company = obj.admin_companies.filter(is_active=True).first()
         if company:
             return company.id
-        if hasattr(obj, 'company_admin'):
-            return obj.company_admin.id
-        if hasattr(obj, 'agentguichet'):
-            return obj.agentguichet.compagnie_id
+        legacy_company = getattr(obj, 'company_admin', None)
+        if legacy_company and legacy_company.is_active:
+            return legacy_company.id
+        agent = getattr(obj, 'agentguichet', None)
+        if agent and agent.actif and agent.compagnie.is_active:
+            return agent.compagnie_id
         return None
 
     def get_role(self, obj):
@@ -219,8 +221,8 @@ class CitySerializer(serializers.ModelSerializer):
 
 class CompanySerializer(serializers.ModelSerializer):
     """Serializer pour les compagnies"""
-    admin_user = UserSerializer(read_only=True)
-    admins = UserSerializer(many=True, read_only=True)
+    admin_user = serializers.SerializerMethodField()
+    admins = serializers.SerializerMethodField()
     # Champs write-only pour créer un administrateur lors de la création d'une compagnie
     admin_email = serializers.EmailField(write_only=True, required=False, allow_null=True)
     admin_password = serializers.CharField(write_only=True, required=False, allow_null=True)
@@ -234,10 +236,38 @@ class CompanySerializer(serializers.ModelSerializer):
             'admin_user', 'admins', 'trips_count', 'admin_email', 'admin_password',
             'commission_rate'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'trips_count']
+        read_only_fields = [
+            'id', 'is_active', 'commission_rate', 'created_at', 'updated_at',
+            'trips_count',
+        ]
 
     def get_trips_count(self, obj):
         return obj.trips.count()
+
+    def _can_view_admins(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_staff:
+            return True
+        from .services.access import can_administer_company
+
+        return can_administer_company(user, obj.id)
+
+    def get_admin_user(self, obj):
+        if not self._can_view_admins(obj) or not obj.admin_user:
+            return None
+        return UserSerializer(obj.admin_user, context=self.context).data
+
+    def get_admins(self, obj):
+        if not self._can_view_admins(obj):
+            return []
+        return UserSerializer(
+            obj.admins.all(),
+            many=True,
+            context=self.context,
+        ).data
 
     def create(self, validated_data):
         # Extraire les champs pour création d'utilisateur si fournis
@@ -480,6 +510,7 @@ class BookingSerializer(serializers.ModelSerializer):
     trip_details = TripSerializer(source='trip', read_only=True)
     passenger_full_name = serializers.SerializerMethodField()
     scheduled_trip_date = serializers.SerializerMethodField()
+    qr_payload = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -487,12 +518,13 @@ class BookingSerializer(serializers.ModelSerializer):
             'id', 'trip', 'trip_details', 'scheduled_trip', 'scheduled_trip_date', 'passenger_name', 'passenger_email',
             'passenger_phone', 'seat_number', 'origin_stop', 'destination_stop', 'status', 'payment_method',
             'total_price', 'booking_date', 'user',
-            'passenger_full_name'
+            'passenger_full_name', 'qr_payload'
         ]
         read_only_fields = [
             'id',
             'booking_date',
             'passenger_full_name',
+            'qr_payload',
             'scheduled_trip_date',
             'trip',
             'scheduled_trip',
@@ -513,6 +545,14 @@ class BookingSerializer(serializers.ModelSerializer):
         if obj.scheduled_trip:
             return str(obj.scheduled_trip.date)
         return None
+
+    def get_qr_payload(self, obj):
+        if obj.status != 'confirmed' or not obj.payments.filter(
+            amount=obj.total_price,
+            status='completed',
+        ).exists():
+            return None
+        return build_qr_payload('booking', obj.pk)
 
     def validate_seat_number(self, value):
         try:
@@ -1016,9 +1056,7 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             validated_data['seat_number'] = str(seat_number)
             validated_data['trip'] = scheduled_trip.trip
             validated_data['scheduled_trip'] = scheduled_trip
-            # EN MODE DEVELOPPEMENT: créer la réservation directement en statut 'confirmed'
-            # (sans attendre la confirmation de paiement)
-            validated_data['status'] = 'confirmed'
+            validated_data['status'] = 'pending'
             # Assigner l'utilisateur connecté à la réservation
             # (pour pouvoir retrouver ses réservations avec GET /bookings/)
             validated_data['user'] = self.context['request'].user

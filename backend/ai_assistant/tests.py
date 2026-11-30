@@ -9,10 +9,10 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from guichet.models import Agence
-from transport.models import Booking, City, Company, ScheduledTrip, Trip
+from transport.models import Booking, City, Company, Payment, ScheduledTrip, Trip
 
 from .models import BookingRiskAssessment, TripIntelligenceSnapshot
-from .services import parse_natural_search
+from .services import parse_natural_search, platform_metrics
 
 
 @override_settings(OPENAI_API_KEY="", EVEX_AI_ENABLED=True)
@@ -206,6 +206,25 @@ class AIAssistantApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["provider"], "fallback")
         self.assertIn("metrics", response.data)
+
+    def test_management_metrics_require_exact_completed_payment(self):
+        self.assertEqual(
+            platform_metrics(self.company)["confirmed_bookings"],
+            0,
+        )
+        self.assertEqual(platform_metrics(self.company)["revenue_fcfa"], 0)
+
+        Payment.objects.create(
+            booking=self.booking,
+            amount=self.booking.total_price,
+            payment_method=self.booking.payment_method,
+            transaction_id="AI-METRICS-EXACT",
+            status="completed",
+        )
+
+        metrics = platform_metrics(self.company)
+        self.assertEqual(metrics["confirmed_bookings"], 1)
+        self.assertEqual(metrics["revenue_fcfa"], int(self.booking.total_price))
 
     def test_fallback_copilot_analyzes_the_selected_topic(self):
         self.authenticate(self.company_admin)

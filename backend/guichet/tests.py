@@ -12,6 +12,7 @@ from transport.models import (
     Booking,
     City,
     Company,
+    Payment,
     Reservation,
     SafetyIncident,
     ScheduledTrip,
@@ -19,6 +20,7 @@ from transport.models import (
     Trip,
     XPTransaction,
 )
+from transport.services.qr_tokens import build_qr_payload
 
 from .models import Agence, AgentGuichet, ControlePassager, Guichet, VenteGuichet
 
@@ -300,7 +302,7 @@ class GuichetApiTests(APITestCase):
         )
 
         self.assertEqual(own_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(other_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(other_response.status_code, status.HTTP_404_NOT_FOUND)
         self.company.refresh_from_db()
         self.assertEqual(self.company.description, 'Description mise à jour')
         self.assertTrue(AuditLog.objects.filter(
@@ -496,6 +498,8 @@ class GuichetApiTests(APITestCase):
         duplicate_response = self.client.post('/api/guichet/ventes/creer/', payload, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['frais_evex'], 500)
+        self.assertEqual(response.data['montant_total'], self.trip.price + 500)
         self.assertTrue(response.data['qr_code_base64'])
         self.assertEqual(duplicate_response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(VenteGuichet.objects.count(), 1)
@@ -601,6 +605,12 @@ class GuichetApiTests(APITestCase):
             format='json',
         )
         qr_data = sale_response.data['qr_code_data']
+        self.assertEqual(
+            set(qr_data),
+            {'type', 'reference', 'version', 'token'},
+        )
+        self.assertNotIn('Client Scanner', str(qr_data))
+        self.assertNotIn('90000014', str(qr_data))
 
         first_scan = self.client.post(
             '/api/guichet/controle/scanner/',
@@ -634,13 +644,14 @@ class GuichetApiTests(APITestCase):
             total_price=self.trip.price,
             user=self.admin,
         )
-        qr_data = {
-            'type': 'EVEX_TICKET',
-            'reference': f'EVEX-{booking.id:06d}',
-            'booking_id': booking.id,
-            'passenger': booking.passenger_name,
-            'seat': booking.seat_number,
-        }
+        Payment.objects.create(
+            booking=booking,
+            amount=booking.total_price,
+            payment_method=booking.payment_method,
+            transaction_id=f'SCANNER-{booking.id}-EXACT',
+            status='completed',
+        )
+        qr_data = build_qr_payload('booking', booking.id)
         self.authenticate_agent()
 
         first_scan = self.client.post(
@@ -664,6 +675,77 @@ class GuichetApiTests(APITestCase):
         self.assertEqual(booking.status, 'completed')
         self.assertEqual(self.admin.profile.xp_total, 100)
         self.assertEqual(XPTransaction.objects.filter(booking=booking).count(), 1)
+
+    def test_scanner_rejects_completed_booking_payment_with_wrong_amount(self):
+        booking = Booking.objects.create(
+            trip=self.trip,
+            scheduled_trip=self.voyage,
+            passenger_name='Voyageur montant incorrect',
+            passenger_email='wrong-amount@example.com',
+            passenger_phone='90000016',
+            seat_number='8',
+            status='confirmed',
+            payment_method='mobile_money',
+            total_price=self.trip.price,
+            user=self.client_user,
+        )
+        Payment.objects.create(
+            booking=booking,
+            amount=booking.total_price - 1,
+            payment_method=booking.payment_method,
+            transaction_id=f'SCANNER-{booking.id}-WRONG',
+            status='completed',
+        )
+        self.authenticate_agent()
+
+        response = self.client.post(
+            '/api/guichet/controle/scanner/',
+            {'qr_code_data': build_qr_payload('booking', booking.id)},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['resultat'], 'invalide')
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, 'confirmed')
+
+    def test_scanner_rejects_non_completed_booking_payments(self):
+        self.authenticate_agent()
+        for seat_number, payment_status in enumerate(
+            ('pending', 'failed', 'refunded'),
+            start=8,
+        ):
+            with self.subTest(payment_status=payment_status):
+                booking = Booking.objects.create(
+                    trip=self.trip,
+                    scheduled_trip=self.voyage,
+                    passenger_name=f'Voyageur {payment_status}',
+                    passenger_email=f'{payment_status}@example.com',
+                    passenger_phone=f'900000{seat_number}',
+                    seat_number=str(seat_number),
+                    status='confirmed',
+                    payment_method='mobile_money',
+                    total_price=self.trip.price,
+                    user=self.client_user,
+                )
+                Payment.objects.create(
+                    booking=booking,
+                    amount=booking.total_price,
+                    payment_method=booking.payment_method,
+                    transaction_id=f'SCANNER-{booking.id}-{payment_status}',
+                    status=payment_status,
+                )
+
+                response = self.client.post(
+                    '/api/guichet/controle/scanner/',
+                    {'qr_code_data': build_qr_payload('booking', booking.id)},
+                    format='json',
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data['resultat'], 'invalide')
+                booking.refresh_from_db()
+                self.assertEqual(booking.status, 'confirmed')
 
     def test_company_stats_include_guichet_sales_and_agent_performance(self):
         self.authenticate_agent()
@@ -722,6 +804,22 @@ class GuichetApiTests(APITestCase):
         self.assertEqual(response.data['resultat'], 'invalide')
         self.assertEqual(ControlePassager.objects.count(), 0)
 
+    def test_scanner_rejects_tampered_signed_qr_without_lookup(self):
+        self.authenticate_agent()
+        payload = build_qr_payload('guichet', 'GUICHET-ABSENTE')
+        payload['reference'] = 'GUICHET-MODIFIEE'
+
+        response = self.client.post(
+            '/api/guichet/controle/scanner/',
+            {'qr_code_data': payload},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['resultat'], 'invalide')
+        self.assertEqual(response.data['message'], 'QR invalide ou non signé')
+        self.assertEqual(ControlePassager.objects.count(), 0)
+
     def test_unified_ticket_and_passenger_lists_include_all_sales_channels(self):
         booking = Booking.objects.create(
             trip=self.trip,
@@ -734,6 +832,13 @@ class GuichetApiTests(APITestCase):
             payment_method='mobile_money',
             total_price=self.trip.price,
             user=self.client_user,
+        )
+        Payment.objects.create(
+            booking=booking,
+            amount=booking.total_price,
+            payment_method=booking.payment_method,
+            transaction_id=f'UNIFIED-{booking.id}-EXACT',
+            status='completed',
         )
         mobile_seat = Siege.objects.create(
             voyage=self.voyage,
@@ -769,6 +874,7 @@ class GuichetApiTests(APITestCase):
         )
         self.assertEqual(sale_response.status_code, status.HTTP_201_CREATED)
 
+        self.client.force_authenticate(user=self.admin)
         tickets_response = self.client.get('/api/guichet/billets/')
         passengers_response = self.client.get(
             f'/api/guichet/voyages/{self.voyage.id}/passagers/',
@@ -823,8 +929,7 @@ class GuichetApiTests(APITestCase):
             total_price=self.other_trip.price,
         )
         self.authenticate_agent()
-
-        update_response = self.client.post(
+        unassigned_agent_response = self.client.post(
             f'/api/guichet/billets/booking/{booking.id}/action/',
             {
                 'action': 'update',
@@ -842,18 +947,36 @@ class GuichetApiTests(APITestCase):
             format='json',
         )
 
+        self.assertEqual(unassigned_agent_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(forbidden_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            self.client.get('/api/guichet/billets/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.client.force_authenticate(user=self.admin)
+        update_response = self.client.post(
+            f'/api/guichet/billets/booking/{booking.id}/action/',
+            {
+                'action': 'update',
+                'changes': {
+                    'client_name': 'Nom corrigé',
+                    'client_phone': '90000999',
+                    'client_email': 'initial@example.com',
+                },
+            },
+            format='json',
+        )
         self.assertEqual(update_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(forbidden_response.status_code, status.HTTP_404_NOT_FOUND)
         booking.refresh_from_db()
         self.assertEqual(booking.passenger_name, 'Nom corrigé')
         self.assertTrue(AuditLog.objects.filter(
-            user=self.agent_user,
+            user=self.admin,
             model_name='Booking',
             object_id=str(booking.id),
             new_values__operation='update',
         ).exists())
 
-        self.client.force_authenticate(user=self.admin)
         cancel_response = self.client.post(
             f'/api/guichet/billets/booking/{booking.id}/action/',
             {'action': 'cancel', 'reason': 'Demande confirmée par le voyageur'},
@@ -872,6 +995,15 @@ class GuichetApiTests(APITestCase):
         )
 
     def test_agent_can_record_refund_for_company_counter_ticket(self):
+        agency = Agence.objects.create(
+            compagnie=self.company,
+            nom='Agence remboursement',
+            ville=self.trip.departure_city,
+            adresse='Gare de remboursement',
+            telephone='90000042',
+        )
+        self.agent.agence = agency
+        self.agent.save(update_fields=['agence'])
         self.authenticate_agent()
         sale_response = self.client.post(
             '/api/guichet/ventes/creer/',
@@ -887,18 +1019,71 @@ class GuichetApiTests(APITestCase):
         reference = sale_response.data['reference_vente']
         sale = VenteGuichet.objects.get(reference_vente=reference)
 
+        other_agency = Agence.objects.create(
+            compagnie=self.company,
+            nom='Autre agence remboursement',
+            ville=self.trip.arrival_city,
+            adresse='Autre gare',
+            telephone='90000043',
+        )
+        other_user = User.objects.create_user(
+            username='autre-agence@alpha.test',
+            email='autre-agence@alpha.test',
+            password='AgentPass123!',
+        )
+        AgentGuichet.objects.create(
+            user=other_user,
+            compagnie=self.company,
+            agence=other_agency,
+            nom='Agent',
+            prenom='Autre agence',
+            telephone='90000044',
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(user=other_user)
+        other_sale_response = self.client.post(
+            '/api/guichet/ventes/creer/',
+            {
+                'voyage_id': self.voyage.id,
+                'numero_siege': 7,
+                'client_nom': 'Client autre agence',
+                'client_telephone': '90000045',
+                'mode_paiement': 'cash',
+            },
+            format='json',
+        )
+        self.assertEqual(other_sale_response.status_code, status.HTTP_201_CREATED)
+        other_sale = VenteGuichet.objects.get(
+            reference_vente=other_sale_response.data['reference_vente'],
+        )
+
+        self.authenticate_agent()
+        scoped_list = self.client.get('/api/guichet/billets/')
+        self.assertEqual(scoped_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {item['id'] for item in scoped_list.data},
+            {str(sale.id)},
+        )
+        forbidden_refund = self.client.post(
+            f'/api/guichet/billets/guichet/{other_sale.id}/action/',
+            {'action': 'refund', 'reason': 'Tentative hors agence'},
+            format='json',
+        )
+        self.assertEqual(forbidden_refund.status_code, status.HTTP_404_NOT_FOUND)
+
         refund_response = self.client.post(
             f'/api/guichet/billets/guichet/{sale.id}/action/',
             {'action': 'refund', 'reason': 'Départ annulé par la compagnie'},
             format='json',
         )
 
-        self.assertEqual(refund_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(refund_response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(refund_response.data['ticket']['refund_status'], 'requested')
         sale.refresh_from_db()
-        self.assertEqual(sale.statut, 'rembourse')
+        self.assertEqual(sale.statut, 'remboursement_requis')
         self.assertTrue(AuditLog.objects.filter(
             user=self.agent_user,
             model_name='VenteGuichet',
             object_id=str(sale.id),
-            new_values__operation='refund',
+            new_values__operation='refund_requested',
         ).exists())

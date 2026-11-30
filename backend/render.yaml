@@ -5,6 +5,7 @@ services:
     region: frankfurt
     plan: free
     buildCommand: "bash build.sh"
+    preDeployCommand: "python manage.py migrate --no-input"
     startCommand: "bash start.sh"
     envVars:
       - key: DATABASE_URL

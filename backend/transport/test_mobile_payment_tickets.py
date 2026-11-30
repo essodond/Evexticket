@@ -1,5 +1,8 @@
+import hashlib
+import hmac
+import json
 from datetime import time, timedelta
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -92,6 +95,7 @@ class QosOperatorConfigurationTests(SimpleTestCase):
         self.assertTrue(result['indetermine'])
 
 
+@override_settings(QOSPAY_WEBHOOK_SECRET='test-webhook-secret')
 class MobilePaymentTicketFlowTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -130,6 +134,20 @@ class MobilePaymentTicketFlowTests(TestCase):
         )
         self.client = APIClient()
 
+    def signed_webhook(self, path, payload):
+        body = json.dumps(payload, separators=(',', ':'))
+        signature = hmac.new(
+            b'test-webhook-secret',
+            body.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        return self.client.post(
+            path,
+            body,
+            content_type='application/json',
+            HTTP_X_QOS_SIGNATURE=f'sha256={signature}',
+        )
+
     @patch('transport.services.qos_service.initier_paiement')
     def test_confirmed_payment_is_immediately_visible_and_tracks_for_owner(self, initiate):
         initiate.return_value = {
@@ -157,15 +175,23 @@ class MobilePaymentTicketFlowTests(TestCase):
         self.assertEqual(reservation.user, self.passenger)
         self.assertEqual(reservation.client_telephone, '22890123456')
         self.assertEqual(reservation.operateur, Reservation.OPERATEUR_FLOOZ)
+        self.assertEqual(reservation.frais_evex, 500)
+        self.assertEqual(reservation.montant_total, 6500)
+        initiate.assert_called_once_with(
+            '22890123456',
+            6500,
+            reservation.reference_evex,
+            Reservation.OPERATEUR_FLOOZ,
+            ANY,
+        )
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
             return_value={'statut': Reservation.STATUT_EN_ATTENTE},
         ):
-            unverified_webhook = self.client.post(
+            unverified_webhook = self.signed_webhook(
                 '/api/payment/webhook/',
                 {'reference': reservation.reference_evex, 'status': 'SUCCESS'},
-                format='json',
             )
         self.assertEqual(unverified_webhook.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         reservation.refresh_from_db()
@@ -181,14 +207,19 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         self.assertEqual(verified.status_code, status.HTTP_200_OK)
         self.assertTrue(verified.data['paye'])
+        self.assertEqual(
+            set(verified.data['qr_payload']),
+            {'type', 'reference', 'version', 'token'},
+        )
+        self.assertNotIn('Passager Mobile', str(verified.data['qr_payload']))
+        self.assertNotIn('22890123456', str(verified.data['qr_payload']))
         reservation.refresh_from_db()
         self.assertEqual(reservation.statut_paiement, Reservation.STATUT_PAYE)
         self.assertEqual(Siege.objects.get(pk=reservation.siege_id).statut, Siege.STATUT_OCCUPE)
 
-        failed_after_payment = self.client.post(
+        failed_after_payment = self.signed_webhook(
             '/api/payment/webhook/',
             {'reference': reservation.reference_evex, 'status': 'FAILED'},
-            format='json',
         )
         self.assertEqual(failed_after_payment.status_code, status.HTTP_200_OK)
         reservation.refresh_from_db()
@@ -201,6 +232,7 @@ class MobilePaymentTicketFlowTests(TestCase):
         self.assertEqual(tickets.data[0]['scheduled_trip'], self.voyage.id)
         self.assertEqual(tickets.data[0]['status'], 'confirmed')
         self.assertEqual(tickets.data[0]['source'], 'mobile')
+        self.assertEqual(tickets.data[0]['qr_payload'], verified.data['qr_payload'])
 
         tracking = self.client.get(
             f'/api/scheduled_trips/{self.voyage.id}/tracking/',
@@ -505,7 +537,11 @@ class MobilePaymentTicketFlowTests(TestCase):
             action='refund',
             reason='Siège déjà réattribué après expiration.',
         )
-        self.assertEqual(refunded['status'], Reservation.STATUT_REMBOURSE)
+        self.assertEqual(
+            refunded['status'],
+            Reservation.STATUT_REMBOURSEMENT_REQUIS,
+        )
+        self.assertEqual(refunded['refund_status'], 'requested')
         self.voyage.refresh_from_db()
         self.assertEqual(self.voyage.available_seats, self.trip.capacity - 1)
         self.assertTrue(Booking.objects.filter(
@@ -539,15 +575,13 @@ class MobilePaymentTicketFlowTests(TestCase):
                 {'statut': Reservation.STATUT_PAYE},
             ],
         ) as verify:
-            pending_callback = self.client.post(
+            pending_callback = self.signed_webhook(
                 '/api/payments/webhook/',
                 {'transref': reference, 'responsecode': '00'},
-                format='json',
             )
-            paid_callback = self.client.post(
+            paid_callback = self.signed_webhook(
                 '/api/payments/webhook/',
                 {'transref': reference, 'responsecode': '00'},
-                format='json',
             )
 
         self.assertEqual(pending_callback.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)

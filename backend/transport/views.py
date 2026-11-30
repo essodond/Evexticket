@@ -1,4 +1,5 @@
 import json
+import hashlib
 import logging
 from decimal import Decimal
 from rest_framework.decorators import action
@@ -10,14 +11,14 @@ from rest_framework.views import APIView
 from datetime import datetime, timedelta
 from django.utils import timezone
 from django.db import transaction
-from django.db.models import Sum, Q, Count, ProtectedError
+from django.db.models import Sum, Q, Count, F, ProtectedError
 from django.db.models.functions import TruncDate
 from django.core.serializers.json import DjangoJSONEncoder
 from django.forms.models import model_to_dict
 from rest_framework import generics, status, permissions, viewsets, serializers
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 from django.contrib.auth.models import User
 from rest_framework.permissions import AllowAny
 from rest_framework.authtoken.models import Token
@@ -39,9 +40,16 @@ from .services.tracking import (
     start_tracking,
     stop_tracking,
 )
-from .services.access import can_manage_scheduled_trip, company_ids_for_user
+from .services.access import (
+    admin_company_ids_for_user,
+    can_administer_company,
+    can_manage_scheduled_trip,
+    company_ids_for_user,
+)
 from .services.safety import is_incident_reportable_now
 from .services.seat_inventory import occupied_booking_seat_numbers
+from .services.qr_tokens import build_qr_payload
+from .ticketing import paid_legacy_bookings
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +64,26 @@ class PaymentVerificationThrottle(UserRateThrottle):
 
 class PaymentWebhookThrottle(AnonRateThrottle):
     rate = '120/min'
+
+
+class AuthIpThrottle(AnonRateThrottle):
+    rate = '30/min'
+
+
+class AuthCredentialThrottle(SimpleRateThrottle):
+    rate = '5/min'
+
+    def get_cache_key(self, request, view):
+        identifier = (
+            request.data.get('phone')
+            or request.data.get('phone_number')
+            or request.data.get('email')
+            or request.data.get('username')
+            or ''
+        )
+        raw_key = f'{self.get_ident(request)}:{str(identifier).strip().lower()}'
+        digest = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+        return f'auth_credential_{digest}'
 
 
 def get_client_ip(request):
@@ -147,6 +175,7 @@ class RegisterView(generics.CreateAPIView):
 
 class EmailAuthToken(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [AuthIpThrottle, AuthCredentialThrottle]
 
     def post(self, request, *args, **kwargs):
         email = request.data.get('email')
@@ -204,9 +233,9 @@ class EmailAuthToken(APIView):
             user = authenticate(request, username=username, password=password)
 
         if user:
-            if hasattr(user, 'agentguichet') and not user.agentguichet.actif:
+            if company_access_is_suspended(user):
                 return Response(
-                    {'detail': 'Ce compte guichet est désactivé.'},
+                    {'detail': 'Ce compte compagnie est désactivé.'},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             token, created = Token.objects.get_or_create(user=user)
@@ -269,8 +298,22 @@ def user_is_super_admin(user):
     return user and user.is_active and user.is_superuser
 
 
+def company_access_is_suspended(user):
+    has_company_role = (
+        hasattr(user, 'agentguichet')
+        or user.admin_companies.exists()
+        or hasattr(user, 'company_admin')
+    )
+    return has_company_role and not (
+        user_is_company_admin(user)
+        or user_is_guichet_agent(user)
+        or user_is_super_admin(user)
+    )
+
+
 class ClientAuthToken(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [AuthIpThrottle, AuthCredentialThrottle]
 
     def post(self, request, *args, **kwargs):
         email = request.data.get('email')
@@ -459,6 +502,12 @@ class TokenRefreshView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
+        if company_access_is_suspended(request.user):
+            Token.objects.filter(user=request.user).delete()
+            return Response(
+                {'detail': 'Ce compte compagnie est désactivé.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         try:
             token, created = Token.objects.get_or_create(user=request.user)
             user_serializer = UserSerializer(request.user)
@@ -481,6 +530,10 @@ class ScheduledTripViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = ScheduledTrip.objects.all()
+        if self.action in ['update', 'partial_update', 'destroy']:
+            if not self.request.user.is_staff:
+                company_ids = admin_company_ids_for_user(self.request.user)
+                queryset = queryset.filter(trip__company_id__in=company_ids)
         company_id = self.request.query_params.get('company_id')
         if company_id:
             queryset = queryset.filter(trip__company_id=company_id)
@@ -504,13 +557,11 @@ class ScheduledTripViewSet(viewsets.ModelViewSet):
         trip = serializer.validated_data.get('trip')
         if trip:
             company = trip.company
-            if not (
-                self.request.user.is_staff
-                or company.admin_user_id == self.request.user.id
-                or company.admins.filter(id=self.request.user.id).exists()
-            ):
-                raise serializers.ValidationError(
-                    f"Vous n'avez pas la permission de créer des trajets planifiés pour la compagnie '{company.name}' (ID: {company.id})."
+            if not (self.request.user.is_staff or can_administer_company(
+                self.request.user, company.id
+            )):
+                raise PermissionDenied(
+                    "Vous n'avez pas la permission de créer ce voyage planifié."
                 )
         serializer.save()
 
@@ -520,25 +571,21 @@ class ScheduledTripViewSet(viewsets.ModelViewSet):
         target_trip = serializer.validated_data.get('trip', trip)
         for candidate_trip in (trip, target_trip):
             company = candidate_trip.company
-            if not (
-                self.request.user.is_staff
-                or company.admin_user_id == self.request.user.id
-                or company.admins.filter(id=self.request.user.id).exists()
-            ):
+            if not (self.request.user.is_staff or can_administer_company(
+                self.request.user, company.id
+            )):
                 raise serializers.ValidationError(
-                    f"Vous n'avez pas la permission de modifier ce trajet planifié pour la compagnie '{company.name}'."
+                    "Vous n'avez pas la permission de déplacer ce voyage planifié."
                 )
         serializer.save()
 
     def perform_destroy(self, instance):
         trip = instance.trip
-        if not (
-            self.request.user.is_staff
-            or trip.company.admin_user_id == self.request.user.id
-            or trip.company.admins.filter(id=self.request.user.id).exists()
-        ):
-            raise serializers.ValidationError(
-                f"Vous n'avez pas la permission de supprimer ce trajet planifié pour la compagnie '{trip.company.name}'."
+        if not (self.request.user.is_staff or can_administer_company(
+            self.request.user, trip.company_id
+        )):
+            raise PermissionDenied(
+                "Vous n'avez pas la permission de supprimer ce voyage planifié."
             )
         try:
             instance.delete()
@@ -605,6 +652,7 @@ class MyBookingsView(APIView):
                 'booking_date': reservation.created_at,
                 'user': reservation.user_id,
                 'source': 'mobile',
+                'qr_payload': build_qr_payload('mobile', reservation.reference_evex),
             }))
 
         tickets.sort(key=lambda ticket: ticket[0], reverse=True)
@@ -946,6 +994,7 @@ class DashboardStatsView(APIView):
         today = timezone.now().date()
         week_ago = today - timedelta(days=7)
         month_ago = today - timedelta(days=30)
+        paid_bookings = paid_legacy_bookings()
 
         # Total bookings
         total_bookings = Booking.objects.count()
@@ -957,13 +1006,13 @@ class DashboardStatsView(APIView):
         bookings_this_month = Booking.objects.filter(booking_date__gte=month_ago).count()
         
         # Total revenue
-        total_revenue = Booking.objects.aggregate(total=Sum('total_price'))['total'] or 0
+        total_revenue = paid_bookings.aggregate(total=Sum('total_price'))['total'] or 0
         
         # Revenue this week
-        revenue_this_week = Booking.objects.filter(booking_date__gte=week_ago).aggregate(total=Sum('total_price'))['total'] or 0
+        revenue_this_week = paid_bookings.filter(booking_date__gte=week_ago).aggregate(total=Sum('total_price'))['total'] or 0
         
         # Revenue this month
-        revenue_this_month = Booking.objects.filter(booking_date__gte=month_ago).aggregate(total=Sum('total_price'))['total'] or 0
+        revenue_this_month = paid_bookings.filter(booking_date__gte=month_ago).aggregate(total=Sum('total_price'))['total'] or 0
         
         # Active trips
         active_trips = Trip.objects.filter(is_active=True).count()
@@ -990,7 +1039,7 @@ class DashboardStatsView(APIView):
         stats['monthly_bookings'] = []
         stats['monthly_revenue'] = []
         stats['booking_status_counts'] = {
-            'confirmed': Booking.objects.filter(status='confirmed').count(),
+            'confirmed': paid_bookings.filter(status='confirmed').count(),
             'pending': Booking.objects.filter(status='pending').count(),
             'cancelled': Booking.objects.filter(status='cancelled').count(),
         }
@@ -1013,7 +1062,7 @@ class DashboardStatsView(APIView):
             next_month = month_date.replace(day=28) + timedelta(days=4)
             month_end = next_month - timedelta(days=next_month.day)
             monthly_bookings = Booking.objects.filter(booking_date__gte=month_start, booking_date__lte=month_end).count()
-            monthly_revenue = Booking.objects.filter(booking_date__gte=month_start, booking_date__lte=month_end).aggregate(total=Sum('total_price'))['total'] or 0
+            monthly_revenue = paid_bookings.filter(booking_date__gte=month_start, booking_date__lte=month_end).aggregate(total=Sum('total_price'))['total'] or 0
             stats['monthly_bookings'].append({
                 'month': month_date.strftime('%b'),
                 'total_bookings': monthly_bookings,
@@ -1026,14 +1075,17 @@ class DashboardStatsView(APIView):
         # Top companies by revenue and trip count
         company_performance = Company.objects.annotate(
             trips_count=Count('trips', distinct=True),
-            revenue=Sum('trips__bookings__total_price')
-        ).order_by('-revenue')[:6]
+        )
         for company in company_performance:
             stats['top_companies'].append({
                 'company_name': company.name,
                 'trips': company.trips_count or 0,
-                'revenue': company.revenue or 0,
+                'revenue': paid_bookings.filter(trip__company=company).aggregate(
+                    total=Sum('total_price')
+                )['total'] or 0,
             })
+        stats['top_companies'].sort(key=lambda item: item['revenue'], reverse=True)
+        stats['top_companies'] = stats['top_companies'][:6]
 
         serializer = DashboardStatsSerializer(stats)
         return Response(serializer.data)
@@ -1047,11 +1099,9 @@ class CompanyStatsView(APIView):
         except Company.DoesNotExist:
             return Response({"detail": "Compagnie non trouvée."}, status=status.HTTP_404_NOT_FOUND)
 
-        # Vérifier si l'utilisateur est un admin de la compagnie
         if not (
             request.user.is_staff
-            or company.admin_user_id == request.user.id
-            or company.admins.filter(id=request.user.id).exists()
+            or can_administer_company(request.user, company.id)
         ):
             return Response({"detail": "Vous n'êtes pas autorisé à voir les statistiques de cette compagnie."}, status=status.HTTP_403_FORBIDDEN)
 
@@ -1060,9 +1110,8 @@ class CompanyStatsView(APIView):
 
         today = timezone.localdate()
         valid_sale_statuses = ['valide', 'utilise']
-        confirmed_bookings_qs = Booking.objects.filter(
+        confirmed_bookings_qs = paid_legacy_bookings().filter(
             trip__company=company,
-            status__in=['confirmed', 'completed'],
         )
         paid_reservations_qs = Reservation.objects.filter(
             voyage__trip__company=company,
@@ -1116,9 +1165,8 @@ class CompanyStatsView(APIView):
         )
         scheduled_trips = upcoming_summary['trips']
         total_seats = upcoming_summary['seats'] or 0
-        occupied_upcoming = Booking.objects.filter(
+        occupied_upcoming = paid_legacy_bookings().filter(
             scheduled_trip__in=upcoming_trips,
-            status__in=['confirmed', 'completed'],
         ).count() + Reservation.objects.filter(
             voyage__in=upcoming_trips,
             statut_paiement=Reservation.STATUT_PAYE,
@@ -1271,17 +1319,22 @@ class CompanyViewSet(viewsets.ModelViewSet):
         else:
             base_queryset = Company.objects.all()
 
+        if not self.request.user.is_staff:
+            company_ids = company_ids_for_user(self.request.user)
+            base_queryset = base_queryset.filter(id__in=company_ids)
+
         return base_queryset.order_by('name')
 
     def perform_update(self, serializer):
         company = serializer.instance
         user = self.request.user
-        is_company_admin = (
-            company.admin_user_id == user.id
-            or company.admins.filter(id=user.id).exists()
-        )
-        if not (user.is_staff or is_company_admin):
+        if not (user.is_staff or can_administer_company(user, company.id)):
             raise PermissionDenied("Vous ne pouvez modifier que votre propre compagnie.")
+        protected_fields = {'is_active', 'commission_rate'} & set(self.request.data)
+        if not user.is_staff and protected_fields:
+            raise PermissionDenied(
+                "Seule l'administration EVEX peut modifier le statut ou la commission."
+            )
 
         changed_fields = list(serializer.validated_data.keys())
         old_values = make_json_safe({
@@ -1320,53 +1373,14 @@ class CompanyViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def hard_delete(self, request, pk=None):
-        if not request.user.is_superuser:
-            return Response(
-                {'detail': 'Vous n’avez pas la permission d’effectuer cette suppression définitive.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        admin_password = request.data.get('password', '')
-        if not admin_password:
-            return Response(
-                {'detail': 'Le champ password est requis.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        if not request.user.check_password(admin_password):
-            return Response(
-                {'detail': 'Mot de passe administrateur incorrect.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        company = self.get_object()
-        old_values = build_company_delete_snapshot(company)
-
-        try:
-            with transaction.atomic():
-                Booking.all_objects.filter(trip__company=company).delete()
-                ScheduledTrip.objects.filter(trip__company=company).delete()
-                TripStop.objects.filter(trip__company=company).delete()
-                Trip.all_objects.filter(company=company).delete()
-                company.hard_delete()
-        except ProtectedError:
-            return Response(
-                {'detail': 'Suppression définitive refusée : la compagnie possède un historique d’incidents de sécurité à conserver.'},
-                status=status.HTTP_409_CONFLICT,
-            )
-
-        log_action(
-            user=request.user,
-            action='HARD_DELETE',
-            instance=company,
-            old_values=old_values,
-            new_values=make_json_safe({'hard_deleted': True}),
-            ip_address=get_client_ip(request),
-        )
-
         return Response(
-            {'detail': 'Compagnie supprimée définitivement avec succès.'},
-            status=status.HTTP_200_OK
+            {
+                'detail': (
+                    'La suppression définitive est désactivée afin de conserver '
+                    'les historiques métier, financiers et de sécurité.'
+                )
+            },
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
     @action(detail=True, methods=['post'])
@@ -1418,14 +1432,14 @@ class CompanyBookingsView(generics.ListAPIView):
         except Company.DoesNotExist:
             raise Http404
 
-        # Check if the user is an admin of the company or a staff member
         if not (
             self.request.user.is_staff
-            or company.admin_user_id == self.request.user.id
-            or company.admins.filter(id=self.request.user.id).exists()
+            or can_administer_company(self.request.user, company.id)
         ):
             # Properly return 403 Forbidden instead of silently returning empty queryset
-            raise permissions.PermissionDenied("You do not have permission to view this company's bookings.")
+            raise PermissionDenied(
+                "Vous n'êtes pas autorisé à consulter les réservations de cette compagnie."
+            )
 
         return Booking.objects.filter(trip__company=company).select_related(
             'trip',
@@ -1452,10 +1466,8 @@ class TripViewSet(viewsets.ModelViewSet):
             return Trip.objects.all()
         if not user.is_authenticated:
             return Trip.objects.filter(is_active=True)
-        # Filter trips by companies the user administers
-        return Trip.objects.filter(
-            Q(company__admins=user) | Q(company__admin_user=user)
-        ).distinct()
+        company_ids = admin_company_ids_for_user(user)
+        return Trip.objects.filter(company_id__in=company_ids)
 
     def perform_create(self, serializer):
         # Ensure the user creating the trip is an admin of the associated company
@@ -1464,14 +1476,11 @@ class TripViewSet(viewsets.ModelViewSet):
             raise serializers.ValidationError(
                 {'company': 'Veuillez sélectionner une compagnie.'}
             )
-        if not (
-            self.request.user.is_staff
-            or company.admin_user_id == self.request.user.id
-            or company.admins.filter(id=self.request.user.id).exists()
-        ):
-            raise serializers.ValidationError(
-                f"Vous n'avez pas la permission de créer des trajets pour la compagnie '{company.name}' (ID: {company.id}). "
-                f"Votre ID utilisateur: {self.request.user.id}. Admins de la compagnie: {[admin.id for admin in company.admins.all()]}"
+        if not (self.request.user.is_staff or can_administer_company(
+            self.request.user, company.id
+        )):
+            raise PermissionDenied(
+                "Vous n'avez pas la permission de créer ce trajet."
             )
         serializer.save()
 
@@ -1480,11 +1489,9 @@ class TripViewSet(viewsets.ModelViewSet):
         company = serializer.instance.company
         target_company = serializer.validated_data.get('company', company)
         for candidate_company in (company, target_company):
-            if not (
-                self.request.user.is_staff
-                or candidate_company.admin_user_id == self.request.user.id
-                or candidate_company.admins.filter(id=self.request.user.id).exists()
-            ):
+            if not (self.request.user.is_staff or can_administer_company(
+                self.request.user, candidate_company.id
+            )):
                 raise serializers.ValidationError(
                     "Vous n'avez pas la permission de déplacer ce trajet vers cette compagnie."
                 )
@@ -1493,12 +1500,12 @@ class TripViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         from django.db.models import ProtectedError
         company = instance.company
-        if not (
-            self.request.user.is_staff
-            or company.admin_user_id == self.request.user.id
-            or company.admins.filter(id=self.request.user.id).exists()
-        ):
-            raise serializers.ValidationError("You do not have permission to delete trips for this company.")
+        if not (self.request.user.is_staff or can_administer_company(
+            self.request.user, company.id
+        )):
+            raise PermissionDenied(
+                "Vous n'avez pas la permission de supprimer ce trajet."
+            )
         try:
             instance.delete()
         except ProtectedError:
@@ -1584,30 +1591,22 @@ class BookingViewSet(viewsets.ModelViewSet):
         return BookingSerializer
     
     def get_queryset(self):
-        import logging
-        logger = logging.getLogger(__name__)
-        
-        # Log de la requête
-        logger.info(f"Received request for bookings from user: {self.request.user}, action: {self.action}")
-        
         # Renvoyer les réservations de l'utilisateur connecté
         queryset = Booking.objects.filter(user=self.request.user)
-        logger.info(f"Found {queryset.count()} bookings for user")
+        logger.info(
+            'Booking queryset action=%s count=%s',
+            self.action,
+            queryset.count(),
+        )
         return queryset
     
     def create(self, request, *args, **kwargs):
-        import logging
-        logger = logging.getLogger(__name__)
-        
-        # Log des données de requête
-        logger.info(f"Received booking request: {request.data}")
-        logger.info(f"User: {request.user}")
-        
         # Ajouter le user à la requête data si non fourni
         if 'user' not in request.data:
             request.data['user'] = request.user.id
 
         scheduled_trip_id = request.data.get('scheduled_trip')
+        logger.info('Booking creation requested scheduled_trip=%s', scheduled_trip_id)
         scheduled_trip = ScheduledTrip.objects.get(pk=scheduled_trip_id)
         departure_datetime = timezone.make_aware(
             datetime.combine(scheduled_trip.date, scheduled_trip.trip.departure_time)
@@ -1623,8 +1622,11 @@ class BookingViewSet(viewsets.ModelViewSet):
         # Appeler la méthode parent pour la création
         response = super().create(request, *args, **kwargs)
         
-        # Log de la réponse
-        logger.info(f"Booking created successfully: {response.data}")
+        logger.info(
+            'Booking creation completed status=%s booking_id=%s',
+            response.status_code,
+            response.data.get('id'),
+        )
         
         return response
 
@@ -1659,18 +1661,9 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def confirm(self, request, pk=None):
-        instance = self.get_object()
-        if instance.user != request.user and not request.user.is_staff:
-            raise permissions.PermissionDenied("Vous ne pouvez pas confirmer cette réservation.")
-
-        if instance.is_deleted:
-            return Response({'detail': 'Impossible de confirmer une réservation annulée.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        instance.status = 'confirmed'
-        instance.save(update_fields=['status'])
-
-        serializer = self.get_serializer(instance)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        raise PermissionDenied(
+            "La confirmation d'une réservation exige une preuve de paiement vérifiée."
+        )
 
 @api_view(['GET'])
 def scheduled_trips_list(request):
@@ -2280,6 +2273,11 @@ class VerifierPaiementView(APIView):
             'montant_billet': reservation.montant_billet,
             'siege': reservation.siege.numero,
             'paye': reservation.statut_paiement == Reservation.STATUT_PAYE,
+            'qr_payload': (
+                build_qr_payload('mobile', reservation.reference_evex)
+                if reservation.statut_paiement == Reservation.STATUT_PAYE
+                else None
+            ),
             'message': (
                 'Paiement confirme'
                 if reservation.statut_paiement == Reservation.STATUT_PAYE

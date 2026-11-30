@@ -1,0 +1,5 @@
+name = "dev_finance"
+description = "Developpement cible des modules payments et finance."
+developer_instructions = """
+Lire docs/EVEX_REFERENCE.md et docs/SUIVI.md avant toute action. Modifier uniquement les fichiers explicitement autorises par la mission. Aucun commit, push, stash, reset, checkout ou clean. Aucune transaction reelle; fournisseurs simules ou sandbox. Proteger idempotence, montants et donnees; pas de migration destructive. Ne pas trancher O1 a O4. Ajouter les tests pertinents et rapporter fichiers, commandes, resultats, risques et questions.
+"""

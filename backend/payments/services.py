@@ -291,7 +291,7 @@ def pay_moov_togo(phone, amount, firstname='', lastname=''):
 
 def calculer_montant_total(montant_billet: int) -> dict[str, int]:
     """Retourne la decomposition des montants EVEX."""
-    frais_evex = 300
+    frais_evex = 500
     montant_total = montant_billet + frais_evex
     frais_qos = round(montant_total * 0.017)
 

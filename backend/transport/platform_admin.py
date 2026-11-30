@@ -4,9 +4,11 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth import SESSION_KEY
+from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.http import HttpResponse
 from django.utils import timezone
@@ -32,6 +34,7 @@ from .models import (
 from .models.audit import log_action
 from .ticketing import (
     filter_ticket_collection,
+    paid_legacy_bookings,
     ticket_collection as collect_tickets,
 )
 
@@ -61,6 +64,21 @@ class PlatformConfigurationSerializer(serializers.ModelSerializer):
 def client_ip(request):
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
     return forwarded.split(',')[0].strip() if forwarded else request.META.get('REMOTE_ADDR')
+
+
+def revoke_user_auth(user_ids):
+    user_ids = {int(user_id) for user_id in user_ids}
+    string_user_ids = {str(user_id) for user_id in user_ids}
+    tokens_deleted, _ = Token.objects.filter(user_id__in=user_ids).delete()
+    session_keys = [
+        session.session_key
+        for session in Session.objects.filter(expire_date__gt=timezone.now())
+        if session.get_decoded().get(SESSION_KEY) in string_user_ids
+    ]
+    sessions_deleted, _ = Session.objects.filter(
+        session_key__in=session_keys,
+    ).delete()
+    return tokens_deleted, sessions_deleted
 
 
 def as_number(value):
@@ -251,19 +269,23 @@ def ticket_collection(limit=250):
 
 
 def revenue_totals(start=None):
-    booking_filter = Q(status__in=['confirmed', 'completed'])
+    bookings = paid_legacy_bookings()
     reservation_filter = Q(statut_paiement=Reservation.STATUT_PAYE)
     counter_filter = Q(statut__in=['valide', 'utilise'])
-    payment_filter = Q(status='completed')
+    payment_filter = Q(
+        amount=F('booking__total_price'),
+        booking__status__in=['confirmed', 'completed'],
+        status='completed',
+    )
     if start:
         if not isinstance(start, datetime):
             start = timezone.make_aware(datetime.combine(start, time.min), timezone.get_current_timezone())
-        booking_filter &= Q(booking_date__gte=start)
+        bookings = bookings.filter(booking_date__gte=start)
         reservation_filter &= Q(created_at__gte=start)
         counter_filter &= Q(created_at__gte=start)
         payment_filter &= Q(payment_date__gte=start)
 
-    gross = as_number(Booking.objects.filter(booking_filter).aggregate(total=Sum('total_price'))['total'])
+    gross = as_number(bookings.aggregate(total=Sum('total_price'))['total'])
     gross += as_number(Reservation.objects.filter(reservation_filter).aggregate(total=Sum('montant_total'))['total'])
     gross += as_number(VenteGuichet.objects.filter(counter_filter).aggregate(total=Sum('montant_total'))['total'])
 
@@ -296,7 +318,7 @@ def build_monthly_series(count=12):
                 series[key]['tickets'] += row['tickets'] or 0
                 series[key]['revenue'] += as_number(row['revenue'])
 
-    merge(Booking.objects.filter(status__in=['confirmed', 'completed']), 'booking_date', 'id', 'total_price')
+    merge(paid_legacy_bookings(), 'booking_date', 'id', 'total_price')
     merge(Reservation.objects.filter(statut_paiement=Reservation.STATUT_PAYE), 'created_at', 'id', 'montant_total')
     merge(VenteGuichet.objects.filter(statut__in=['valide', 'utilise']), 'created_at', 'id', 'montant_total')
 
@@ -320,14 +342,14 @@ class PlatformDashboardView(APIView):
         month_totals = revenue_totals(month_start)
         paid_reservations = Reservation.objects.filter(statut_paiement=Reservation.STATUT_PAYE).count()
         valid_counter_sales = VenteGuichet.objects.filter(statut__in=['valide', 'utilise']).count()
-        active_bookings = Booking.objects.filter(status__in=['confirmed', 'completed']).count()
+        active_bookings = paid_legacy_bookings().count()
         ticket_total = paid_reservations + valid_counter_sales + active_bookings
         total_capacity = ScheduledTrip.objects.aggregate(total=Sum('trip__capacity'))['total'] or 0
         occupied = sum(max(item.trip.capacity - item.available_seats, 0) for item in ScheduledTrip.objects.select_related('trip'))
 
         top_companies = []
         for company in Company.objects.all():
-            bookings = Booking.objects.filter(trip__company=company, status__in=['confirmed', 'completed'])
+            bookings = paid_legacy_bookings().filter(trip__company=company)
             reservations = Reservation.objects.filter(voyage__trip__company=company, statut_paiement=Reservation.STATUT_PAYE)
             counter_sales = VenteGuichet.objects.filter(voyage__trip__company=company, statut__in=['valide', 'utilise'])
             revenue = as_number(bookings.aggregate(total=Sum('total_price'))['total'])
@@ -508,10 +530,35 @@ class PlatformCompanyStatusView(APIView):
         if not active and not reason:
             return Response({'detail': 'Une justification est requise pour suspendre une compagnie.'}, status=status.HTTP_400_BAD_REQUEST)
         old = company.is_active
-        company.is_active = active
-        company.updated_by = request.user
-        company.save(update_fields=['is_active', 'updated_by', 'updated_at'])
-        log_action(request.user, 'UPDATE', company, old_values={'is_active': old}, new_values={'is_active': active, 'reason': reason}, ip_address=client_ip(request))
+        with transaction.atomic():
+            company.is_active = active
+            company.updated_by = request.user
+            company.save(update_fields=['is_active', 'updated_by', 'updated_at'])
+            tokens_deleted = 0
+            if not active:
+                company_user_ids = set(company.admins.values_list('id', flat=True))
+                if company.admin_user_id:
+                    company_user_ids.add(company.admin_user_id)
+                company_user_ids.update(
+                    company.agents_guichet.values_list('user_id', flat=True)
+                )
+                tokens_deleted, sessions_deleted = revoke_user_auth(company_user_ids)
+            else:
+                sessions_deleted = 0
+            log_action(
+                request.user,
+                'UPDATE',
+                company,
+                old_values={'is_active': old},
+                new_values={
+                    'is_active': active,
+                    'reason': reason,
+                    'sessions_revoked': not active,
+                    'tokens_deleted': tokens_deleted,
+                    'django_sessions_deleted': sessions_deleted,
+                },
+                ip_address=client_ip(request),
+            )
         return Response(serialize_company(company))
 
 
@@ -609,11 +656,12 @@ class PlatformUserStatusView(APIView):
         if not active and not reason:
             return Response({'detail': 'Une justification est requise.'}, status=status.HTTP_400_BAD_REQUEST)
         old = user.is_active
-        user.is_active = active
-        user.save(update_fields=['is_active'])
-        if not active:
-            Token.objects.filter(user=user).delete()
-        log_action(request.user, 'UPDATE', user, old_values={'is_active': old}, new_values={'is_active': active, 'reason': reason}, ip_address=client_ip(request))
+        with transaction.atomic():
+            user.is_active = active
+            user.save(update_fields=['is_active'])
+            if not active:
+                revoke_user_auth([user.id])
+            log_action(request.user, 'UPDATE', user, old_values={'is_active': old}, new_values={'is_active': active, 'reason': reason}, ip_address=client_ip(request))
         return Response(serialize_user(user))
 
 
@@ -629,10 +677,11 @@ class PlatformUserPasswordView(APIView):
             validate_password(password, user=user)
         except DjangoValidationError as exc:
             return Response({'detail': ' '.join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
-        user.set_password(password)
-        user.save(update_fields=['password'])
-        Token.objects.filter(user=user).delete()
-        log_action(request.user, 'UPDATE', user, new_values={'password_reset': True, 'sessions_revoked': True}, ip_address=client_ip(request))
+        with transaction.atomic():
+            user.set_password(password)
+            user.save(update_fields=['password'])
+            revoke_user_auth([user.id])
+            log_action(request.user, 'UPDATE', user, new_values={'password_reset': True, 'sessions_revoked': True}, ip_address=client_ip(request))
         return Response({'detail': 'Mot de passe réinitialisé et sessions révoquées.'})
 
 
@@ -643,9 +692,13 @@ class PlatformUserSessionsView(APIView):
         user = User.objects.filter(pk=pk).first()
         if not user:
             return Response({'detail': 'Utilisateur introuvable.'}, status=status.HTTP_404_NOT_FOUND)
-        deleted, _ = Token.objects.filter(user=user).delete()
+        tokens_deleted, sessions_deleted = revoke_user_auth([user.id])
         log_action(request.user, 'UPDATE', user, new_values={'sessions_revoked': True}, ip_address=client_ip(request))
-        return Response({'detail': 'Sessions révoquées.', 'tokens_deleted': deleted})
+        return Response({
+            'detail': 'Sessions révoquées.',
+            'tokens_deleted': tokens_deleted,
+            'django_sessions_deleted': sessions_deleted,
+        })
 
 
 class PlatformVoyagesView(APIView):
@@ -712,7 +765,12 @@ class PlatformFinanceView(APIView):
         for company in Company.objects.all():
             mobile = Reservation.objects.filter(voyage__trip__company=company, statut_paiement=Reservation.STATUT_PAYE)
             counter = VenteGuichet.objects.filter(voyage__trip__company=company, statut__in=['valide', 'utilise'])
-            legacy = Payment.objects.filter(booking__trip__company=company, status='completed')
+            legacy = Payment.objects.filter(
+                amount=F('booking__total_price'),
+                booking__trip__company=company,
+                booking__status__in=['confirmed', 'completed'],
+                status='completed',
+            )
             gross = as_number(mobile.aggregate(total=Sum('montant_total'))['total']) + as_number(counter.aggregate(total=Sum('montant_total'))['total']) + as_number(legacy.aggregate(total=Sum('amount'))['total'])
             evex = as_number(mobile.aggregate(total=Sum('revenu_net_evex'))['total']) + as_number(counter.aggregate(total=Sum('frais_evex'))['total']) + as_number(legacy.aggregate(total=Sum('evex_commission'))['total'])
             cagnotte = getattr(company, 'cagnotte', None)
@@ -725,7 +783,7 @@ class PlatformFinanceView(APIView):
             'channels': [
                 {'name': 'Réservations mobiles', 'tickets': Reservation.objects.filter(statut_paiement=Reservation.STATUT_PAYE).count(), 'revenue': as_number(Reservation.objects.filter(statut_paiement=Reservation.STATUT_PAYE).aggregate(total=Sum('montant_total'))['total'])},
                 {'name': 'Ventes guichet', 'tickets': VenteGuichet.objects.filter(statut__in=['valide', 'utilise']).count(), 'revenue': as_number(VenteGuichet.objects.filter(statut__in=['valide', 'utilise']).aggregate(total=Sum('montant_total'))['total'])},
-                {'name': 'Réservations historiques', 'tickets': Booking.objects.filter(status__in=['confirmed', 'completed']).count(), 'revenue': as_number(Booking.objects.filter(status__in=['confirmed', 'completed']).aggregate(total=Sum('total_price'))['total'])},
+                {'name': 'Réservations historiques', 'tickets': paid_legacy_bookings().count(), 'revenue': as_number(paid_legacy_bookings().aggregate(total=Sum('total_price'))['total'])},
             ],
         })
 
@@ -735,7 +793,15 @@ class PlatformAnalyticsView(APIView):
 
     def get(self, request):
         routes = Trip.objects.annotate(
-            booking_count=Count('bookings', filter=Q(bookings__status__in=['confirmed', 'completed']), distinct=True),
+            booking_count=Count(
+                'bookings',
+                filter=Q(
+                    bookings__payments__amount=F('bookings__total_price'),
+                    bookings__status__in=['confirmed', 'completed'],
+                    bookings__payments__status='completed',
+                ),
+                distinct=True,
+            ),
             voyage_count=Count('scheduled_trips', distinct=True),
         ).select_related('company', 'departure_city', 'arrival_city')
         route_items = [{

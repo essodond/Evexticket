@@ -21,7 +21,6 @@ import { FONT_SIZES, FONT_WEIGHTS } from '../constants/fonts';
 import { useAuth } from '../contexts/AuthContext';
 import {
   ApiError,
-  createBooking,
   initiateQosPayment,
   MOBILE_PAYMENTS_ENABLED,
   verifyQosPayment,
@@ -66,7 +65,7 @@ export default function PaymentScreen({ navigation, route }: Props) {
   const departureTimeLabel = formatTime(trip.trip_info.departure_time || '');
   const dateLabel = trip.date || '';
   const companyName = trip.trip_info.company_name || 'Compagnie inconnue';
-  const commission = MOBILE_PAYMENTS_ENABLED ? 300 : 0;
+  const commission = MOBILE_PAYMENTS_ENABLED ? 500 : 0;
 
   const bookingPrice = useMemo(() => {
     const value = parseFloat(trip.trip_info.price || '0');
@@ -103,7 +102,7 @@ export default function PaymentScreen({ navigation, route }: Props) {
       if (verification.statut === 'a_rapprocher') {
         throw new Error(verification.message || 'Le paiement est confirmé, mais le support doit organiser votre remboursement.');
       }
-      if (['echoue', 'expire', 'rembourse'].includes(verification.statut)) {
+      if (['echoue', 'expire', 'remboursement_requis', 'rembourse'].includes(verification.statut)) {
         throw new Error(verification.message || 'Le paiement a echoue ou a expire.');
       }
       if (mountedRef.current) setStatusMessage('Paiement en attente de confirmation...');
@@ -124,6 +123,13 @@ export default function PaymentScreen({ navigation, route }: Props) {
   };
 
   const handlePayment = async () => {
+    if (!MOBILE_PAYMENTS_ENABLED) {
+      Alert.alert(
+        'Paiement indisponible',
+        "Aucun billet ne peut être émis tant que le paiement n'est pas activé.",
+      );
+      return;
+    }
     if (!selectedSeat) {
       Alert.alert('Erreur', 'Veuillez selectionner un siege.');
       return;
@@ -136,62 +142,12 @@ export default function PaymentScreen({ navigation, route }: Props) {
       Alert.alert('Erreur', 'Le nom et le téléphone du passager sont requis.');
       return;
     }
-    if (MOBILE_PAYMENTS_ENABLED && !phoneNumber) {
+    if (!phoneNumber) {
       Alert.alert('Erreur', 'Veuillez saisir le numero Mobile Money.');
       return;
     }
 
     setProcessing(true);
-
-    if (!MOBILE_PAYMENTS_ENABLED) {
-      setStatusMessage('Création de la réservation de test...');
-      try {
-        const seatNumber = selectedSeat.replace('seat-', '');
-        const booking = await createBooking({
-          scheduled_trip: trip.id,
-          passenger_name: passengerName.trim(),
-          passenger_email: passengerEmail.trim(),
-          passenger_phone: passengerPhone.trim(),
-          seat_number: seatNumber,
-          origin_stop: null,
-          destination_stop: null,
-        });
-
-        notifyTicketsChanged();
-        ensureMounted();
-        await sendConfirmationNotification(
-          'EVEX : réservation test confirmée',
-          `${fromCity} - ${toCity}\n${dateLabel} à ${departureTimeLabel}\nSiège ${seatNumber} - ${companyName}`,
-        );
-        ensureMounted();
-
-        const tripForTicket = {
-          ...trip,
-          id: booking.id || `TEST-${Date.now()}`,
-          ticket_reference: `EVEX-${String(booking.id || trip.id).padStart(6, '0')}`,
-          payment_status: 'test-sans-paiement',
-          transaction_id: 'MODE-TEST',
-          passenger_name: passengerName.trim(),
-          passenger_full_name: passengerName.trim(),
-          passenger_phone: passengerPhone.trim(),
-          seat_number: seatNumber,
-          trip_info: { ...trip.trip_info },
-        };
-
-        Alert.alert('Réservation confirmée', 'Le billet a été réservé sans paiement en mode test.');
-        navigation.navigate('Ticket', { trip: tripForTicket as any });
-      } catch (error: any) {
-        if (!(error instanceof PaymentCancelledError) && mountedRef.current) {
-          Alert.alert('Erreur', error.message || 'Impossible de créer la réservation de test.');
-        }
-      } finally {
-        if (mountedRef.current) {
-          setProcessing(false);
-          setStatusMessage(null);
-        }
-      }
-      return;
-    }
 
     setStatusMessage('Initialisation du paiement QOS...');
 
@@ -228,6 +184,7 @@ export default function PaymentScreen({ navigation, route }: Props) {
         id: initiated.reference_evex,
         ticket_reference: initiated.reference_evex,
         payment_status: confirmed.statut,
+        qr_payload: confirmed.qr_payload,
         transaction_id: initiated.transaction_id,
         passenger_name: passengerName.trim(),
         passenger_full_name: passengerName.trim(),
@@ -259,18 +216,18 @@ export default function PaymentScreen({ navigation, route }: Props) {
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScreenHeader
-        title={MOBILE_PAYMENTS_ENABLED ? 'Paiement QosPay' : 'Confirmer le billet'}
-        subtitle={MOBILE_PAYMENTS_ENABLED ? 'Sécurisé via QosPay, Flooz ou TMoney' : 'Mode test : aucun paiement ne sera demandé'}
+        title={MOBILE_PAYMENTS_ENABLED ? 'Paiement QosPay' : 'Paiement indisponible'}
+        subtitle={MOBILE_PAYMENTS_ENABLED ? 'Sécurisé via QosPay, Flooz ou TMoney' : 'Aucun billet ne sera émis sans paiement'}
         onBack={() => navigation.goBack()}
       />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.contentContainer, { paddingBottom: 130 + insets.bottom }]}>
         {!MOBILE_PAYMENTS_ENABLED && (
           <View style={styles.testModeBanner}>
-            <View style={styles.testModeIcon}><Ionicons name="flask" size={20} color={COLORS.primary} /></View>
+            <View style={styles.testModeIcon}><Ionicons name="alert-circle-outline" size={20} color={COLORS.primary} /></View>
             <View style={styles.testModeContent}>
-              <Text style={styles.testModeTitle}>Paiement mobile temporairement désactivé</Text>
-              <Text style={styles.testModeText}>La place sera réellement réservée, mais aucun débit Flooz, TMoney ou QOS ne sera lancé.</Text>
+              <Text style={styles.testModeTitle}>Paiement mobile indisponible</Text>
+              <Text style={styles.testModeText}>La réservation est désactivée tant qu'un paiement vérifié ne peut pas être effectué.</Text>
             </View>
           </View>
         )}
@@ -354,11 +311,11 @@ export default function PaymentScreen({ navigation, route }: Props) {
         <Button
           title={
             processing
-              ? (MOBILE_PAYMENTS_ENABLED ? 'Traitement QOS...' : 'Réservation en cours...')
-              : (MOBILE_PAYMENTS_ENABLED ? `Payer ${formatCurrency(totalAmount)}` : 'Réserver sans payer')
+              ? 'Traitement QOS...'
+              : (MOBILE_PAYMENTS_ENABLED ? `Payer ${formatCurrency(totalAmount)}` : 'Paiement indisponible')
           }
           onPress={handlePayment}
-          disabled={processing || (MOBILE_PAYMENTS_ENABLED && !phoneNumber)}
+          disabled={processing || !MOBILE_PAYMENTS_ENABLED || !phoneNumber}
           loading={processing}
           style={styles.payButton}
         />

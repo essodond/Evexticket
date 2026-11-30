@@ -185,7 +185,7 @@ export interface InitiateQosPaymentResponse {
 
 export interface VerifyQosPaymentResponse {
   reference: string;
-  statut: 'en_attente' | 'paye' | 'echoue' | 'expire' | 'rembourse' | 'a_rapprocher';
+  statut: 'en_attente' | 'paye' | 'echoue' | 'expire' | 'remboursement_requis' | 'rembourse' | 'a_rapprocher';
   montant_total: number;
   frais_evex: number;
   montant_billet: number;
@@ -555,7 +555,7 @@ export interface GuichetSale {
   frais_evex: number;
   montant_total: number;
   mode_paiement: 'cash' | 'flooz' | 'tmoney';
-  statut: 'valide' | 'annule' | 'utilise';
+  statut: 'valide' | 'annule' | 'remboursement_requis' | 'rembourse' | 'utilise';
   agence: string | null;
   guichet: string | null;
   created_at: string;

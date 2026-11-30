@@ -71,7 +71,7 @@ class Company(SoftDeleteModel):
 class PlatformConfiguration(models.Model):
     """Configuration singleton de la plateforme, modifiable par le super administrateur."""
 
-    service_fee = models.PositiveIntegerField(default=300, verbose_name="Frais de service (FCFA)")
+    service_fee = models.PositiveIntegerField(default=500, verbose_name="Frais de service (FCFA)")
     default_commission_rate = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -317,6 +317,7 @@ class Payment(models.Model):
         ('pending', 'En attente'),
         ('completed', 'Complété'),
         ('failed', 'Échoué'),
+        ('refund_pending', 'Remboursement demandé'),
         ('refunded', 'Remboursé'),
     ]
 
@@ -514,6 +515,7 @@ class Reservation(models.Model):
     STATUT_ECHOUE = 'echoue'
     STATUT_EXPIRE = 'expire'
     STATUT_REMBOURSE = 'rembourse'
+    STATUT_REMBOURSEMENT_REQUIS = 'remboursement_requis'
     STATUT_A_RAPPROCHER = 'a_rapprocher'
 
     STATUT_PAIEMENT_CHOICES = [
@@ -521,6 +523,7 @@ class Reservation(models.Model):
         (STATUT_PAYE, 'Paye'),
         (STATUT_ECHOUE, 'Echoue'),
         (STATUT_EXPIRE, 'Expire'),
+        (STATUT_REMBOURSEMENT_REQUIS, 'Remboursement demandé'),
         (STATUT_REMBOURSE, 'Rembourse'),
         (STATUT_A_RAPPROCHER, 'Paiement à rapprocher'),
     ]
@@ -549,7 +552,7 @@ class Reservation(models.Model):
     client_nom = models.CharField(max_length=200, verbose_name='Nom du client')
     client_telephone = models.CharField(max_length=30, verbose_name='Telephone du client')
     montant_billet = models.IntegerField(verbose_name='Montant billet')
-    frais_evex = models.IntegerField(default=300, verbose_name='Frais EVEX')
+    frais_evex = models.IntegerField(default=500, verbose_name='Frais EVEX')
     montant_total = models.IntegerField(verbose_name='Montant total')
     frais_qos = models.IntegerField(verbose_name='Frais QOS')
     revenu_net_evex = models.IntegerField(verbose_name='Revenu net EVEX')

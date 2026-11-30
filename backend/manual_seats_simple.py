@@ -1,19 +1,15 @@
 #!/usr/bin/env python
 """
 Script de test pour vérifier que l'API ScheduledTrip retourne correctement les sièges avec leur statut.
+À exécuter dans le shell Django: python manage.py shell < manual_seats_simple.py
 """
-import os
-import sys
-import django
-
-# Configuration Django
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'togotrans_api.settings')
-sys.path.insert(0, '/Users/DELL/Documents/projet/Evexticket/backend')
-django.setup()
+if __name__ != '__main__':
+    import unittest
+    raise unittest.SkipTest('Script diagnostique manuel, hors suite automatisée.')
 
 from transport.models import Company, City, Trip, ScheduledTrip, Booking
 from transport.serializers import ScheduledTripSerializer
-from datetime import datetime, timedelta
+from datetime import datetime
 
 # Créer les données de test
 try:

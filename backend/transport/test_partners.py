@@ -43,10 +43,9 @@ class PartnerCompanyApiTests(APITestCase):
             bus_type='Standard',
             capacity=50,
         )
-        self.scheduled_trip = ScheduledTrip.objects.create(
+        self.scheduled_trip = ScheduledTrip.objects.get(
             trip=self.trip,
             date=timezone.localdate() + timedelta(days=1),
-            is_active=True,
         )
         self.booking = Booking.objects.create(
             trip=self.trip,
@@ -113,6 +112,14 @@ class PartnerCompanyApiTests(APITestCase):
         )
         self.assertEqual(update.status_code, 200)
         self.assertEqual(update.data['rating_average'], 4.0)
+
+        self.client.credentials()
+        public_detail = self.client.get(f'/api/partners/{self.company.id}/')
+        public_review = public_detail.data['reviews'][0]
+        self.assertEqual(public_review['passenger_name'], 'Voyageur C.')
+        self.assertNotIn(self.booking.passenger_name, str(public_review))
+        self.assertNotIn(self.booking.passenger_phone, str(public_review))
+        self.assertNotIn(self.booking.passenger_email, str(public_review))
 
     def test_client_cannot_rate_with_another_users_booking(self):
         self.authenticate(self.other_user)

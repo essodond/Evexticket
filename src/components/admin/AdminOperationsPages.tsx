@@ -175,7 +175,6 @@ export const AdminTicketsPage: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [load]);
 
-  const valid = tickets.filter((ticket) => ['confirmed', 'completed', 'paye', 'valide', 'utilise'].includes(ticket.status));
   const groups = useMemo(() => {
     const grouped = new Map<string, { label: string; items: PlatformAdminTicket[] }>();
     tickets.forEach((ticket) => {
@@ -210,8 +209,8 @@ export const AdminTicketsPage: React.FC = () => {
       <AdminError message={error} onRetry={() => void load()} />
       <section className="grid gap-4 sm:grid-cols-3">
         <AdminMetricCard label="Billets affichés" value={number(tickets.length)} icon={<Ticket className="h-5 w-5" />} tone="blue" />
-        <AdminMetricCard label="Billets valides" value={number(valid.length)} icon={<Ticket className="h-5 w-5" />} tone="emerald" />
-        <AdminMetricCard label="Montant valide" value={money(valid.reduce((sum, ticket) => sum + Number(ticket.amount), 0))} icon={<Ticket className="h-5 w-5" />} tone="amber" />
+        <AdminMetricCard label="Groupes affichés" value={number(groups.length)} icon={<CalendarClock className="h-5 w-5" />} tone="emerald" />
+        <AdminMetricCard label="Compagnies disponibles" value={number(companies.length)} icon={<Users className="h-5 w-5" />} tone="amber" />
       </section>
       <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -229,7 +228,6 @@ export const AdminTicketsPage: React.FC = () => {
             <section key={group.label} className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
               <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                 <div><h2 className="font-bold text-slate-900">{group.label}</h2><p className="text-xs text-slate-500">{number(group.items.length)} billet(s)</p></div>
-                <p className="text-sm font-semibold text-slate-700">{money(group.items.reduce((sum, ticket) => sum + Number(ticket.amount), 0))}</p>
               </header>
               <AdminTicketTable tickets={group.items} />
             </section>

@@ -1,5 +1,15 @@
 from rest_framework.permissions import BasePermission
-from django.core.exceptions import ObjectDoesNotExist
+from .models import AgentGuichet
+
+
+def get_active_agent(user):
+    if not user or not user.is_authenticated:
+        return None
+    return AgentGuichet.objects.select_related('compagnie').filter(
+        user=user,
+        actif=True,
+        compagnie__is_active=True,
+    ).first()
 
 
 def get_admin_company(user):
@@ -7,23 +17,18 @@ def get_admin_company(user):
     if not user or not user.is_authenticated:
         return None
 
-    company = user.admin_companies.first()
+    company = user.admin_companies.filter(is_active=True).first()
     if company is not None:
         return company
 
-    try:
-        return user.company_admin
-    except (AttributeError, ObjectDoesNotExist):
-        return None
+    from transport.models import Company
+
+    return Company.objects.filter(admin_user=user, is_active=True).first()
 
 
 class IsAgentGuichet(BasePermission):
     def has_permission(self, request, view):
-        return (
-            request.user and request.user.is_authenticated
-            and hasattr(request.user, 'agentguichet')
-            and request.user.agentguichet.actif
-        )
+        return get_active_agent(request.user) is not None
 
 
 class IsAdminCompagnie(BasePermission):
@@ -37,6 +42,6 @@ class IsAdminCompagnieOrAgentGuichet(BasePermission):
         if not user or not user.is_authenticated:
             return False
         return (
-            (hasattr(user, 'agentguichet') and user.agentguichet.actif)
+            get_active_agent(user) is not None
             or get_admin_company(user) is not None
         )

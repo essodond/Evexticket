@@ -1,6 +1,7 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -14,12 +15,14 @@ from .permissions import (
     IsAdminCompagnie,
     IsAdminCompagnieOrAgentGuichet,
     IsAgentGuichet,
+    get_active_agent,
     get_admin_company,
 )
 from .utils_qr import generer_qr_code_base64
 from transport.models.audit import log_action
 from transport.services.safety import is_booking_suspended_for_safety
 from transport.services.seat_inventory import booking_seat_is_occupied, occupied_booking_seat_numbers
+from transport.services.qr_tokens import build_qr_payload, validate_qr_payload
 from transport.ticketing import (
     filter_ticket_collection,
     perform_ticket_action,
@@ -36,9 +39,24 @@ def get_client_ip(request):
 
 
 def request_company(request):
-    if hasattr(request.user, 'agentguichet'):
-        return request.user.agentguichet.compagnie
+    agent = get_active_agent(request.user)
+    if agent:
+        return agent.compagnie
     return get_admin_company(request.user)
+
+
+def ticket_management_scope(user):
+    company = get_admin_company(user)
+    if company:
+        return company, None
+    agent = get_active_agent(user)
+    if not agent or not agent.agence_id:
+        raise PermissionDenied(
+            "Une affectation à une agence active est requise pour gérer les billets."
+        )
+    if not agent.agence.is_active or agent.agence.is_deleted:
+        raise PermissionDenied("Votre agence n'est pas active.")
+    return agent.compagnie, agent.agence
 
 
 def agence_snapshot(agence):
@@ -827,16 +845,7 @@ class CreerVenteView(APIView):
                 frais_evex = PlatformConfiguration.load().service_fee
                 montant_total = montant_billet + frais_evex
                 ref = f"GUICHET-{timezone.localdate().strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
-                qr_payload = {
-                    'type': 'guichet',
-                    'reference': ref,
-                    'voyage_id': str(voyage.id),
-                    'siege': seat_number,
-                    'client': client_nom,
-                    'compagnie': voyage.trip.company.name,
-                    'agence': agent.agence.nom if agent.agence else None,
-                    'guichet': agent.guichet.code if agent.guichet else None,
-                }
+                qr_payload = build_qr_payload('guichet', ref)
                 qr_b64 = generer_qr_code_base64(qr_payload)
                 vente = VenteGuichet.objects.create(
                     agent=agent,
@@ -953,6 +962,17 @@ class ScannerQRView(APIView):
         if not isinstance(data, dict):
             return Response({'detail': 'QR invalide'}, status=400)
 
+        if not validate_qr_payload(data):
+            return Response({
+                'resultat': 'invalide',
+                'message': 'QR invalide ou non signé',
+                'reference': None,
+                'source': data.get('type'),
+                'voyage_id': None,
+                'client_nom': None,
+                'numero_siege': None,
+            })
+
         type_ = data.get('type')
         resultat = 'invalide'
         message = 'QR invalide'
@@ -963,7 +983,7 @@ class ScannerQRView(APIView):
         if type_ == 'guichet':
             ref = data.get('reference')
             try:
-                vente_obj = VenteGuichet.objects.select_related('voyage__trip', 'siege').get(
+                vente_obj = VenteGuichet.objects.select_for_update().select_related('voyage__trip', 'siege').get(
                     reference_vente=ref,
                     voyage__trip__company=agent.compagnie,
                 )
@@ -985,7 +1005,7 @@ class ScannerQRView(APIView):
         elif type_ == 'mobile':
             ref = data.get('reference')
             try:
-                reservation_obj = Reservation.objects.select_related('voyage__trip', 'siege').get(
+                reservation_obj = Reservation.objects.select_for_update().select_related('voyage__trip', 'siege').get(
                     reference_evex=ref,
                     voyage__trip__company=agent.compagnie,
                 )
@@ -1008,7 +1028,7 @@ class ScannerQRView(APIView):
         elif type_ in ('EVEX_TICKET', 'booking'):
             booking_id = data.get('booking_id')
             try:
-                booking_obj = Booking.objects.select_related('scheduled_trip__trip').get(
+                booking_obj = Booking.objects.select_for_update().select_related('scheduled_trip__trip').get(
                     pk=booking_id,
                     trip__company=agent.compagnie,
                 )
@@ -1019,9 +1039,15 @@ class ScannerQRView(APIView):
                 elif ControlePassager.objects.filter(booking=booking_obj, resultat='valide').exists():
                     resultat = 'deja_utilise'
                     message = 'Billet déjà utilisé'
-                elif booking_obj.status != 'confirmed':
+                elif (
+                    booking_obj.status != 'confirmed'
+                    or not booking_obj.payments.filter(
+                        amount=booking_obj.total_price,
+                        status='completed',
+                    ).exists()
+                ):
                     resultat = 'invalide'
-                    message = 'Réservation non confirmée'
+                    message = 'Réservation non payée ou non confirmée'
                 else:
                     resultat = 'valide'
                     message = f"Billet valide — {booking_obj.passenger_name} — Siège {booking_obj.seat_number}"
@@ -1134,7 +1160,7 @@ class BilletsCompagnieView(APIView):
     permission_classes = [IsAdminCompagnieOrAgentGuichet]
 
     def get(self, request):
-        company = request_company(request)
+        company, agency = ticket_management_scope(request.user)
         try:
             limit = int(request.query_params.get('limit', 500))
         except (TypeError, ValueError):
@@ -1144,7 +1170,12 @@ class BilletsCompagnieView(APIView):
             '1', 'true', 'yes',
         }
         items = filter_ticket_collection(
-            ticket_collection(company=company, limit=limit, valid_sales=valid_sales),
+            ticket_collection(
+                company=company,
+                limit=limit,
+                valid_sales=valid_sales,
+                agency=agency,
+            ),
             request.query_params,
         )
         return Response(items[:limit])
@@ -1154,7 +1185,7 @@ class ActionBilletView(APIView):
     permission_classes = [IsAdminCompagnieOrAgentGuichet]
 
     def post(self, request, source=None, pk=None):
-        company = request_company(request)
+        company, agency = ticket_management_scope(request.user)
         ticket = perform_ticket_action(
             user=request.user,
             company=company,
@@ -1164,23 +1195,33 @@ class ActionBilletView(APIView):
             reason=request.data.get('reason'),
             changes=request.data.get('changes'),
             ip_address=get_client_ip(request),
+            agency=agency,
         )
         detail = {
             'cancel': 'Billet annulé et siège libéré.',
             'refund': (
-                'Remboursement enregistré et siège libéré. '
-                'La restitution monétaire doit être confirmée par le moyen de paiement concerné.'
+                'Demande de remboursement enregistrée et siège libéré. '
+                'Le remboursement ne sera déclaré terminé qu’après confirmation.'
             ),
             'update': 'Informations du passager mises à jour.',
         }.get(request.data.get('action'), 'Opération enregistrée.')
-        return Response({'detail': detail, 'ticket': ticket})
+        response_status = (
+            status.HTTP_202_ACCEPTED
+            if request.data.get('action') == 'refund'
+            else status.HTTP_200_OK
+        )
+        return Response(
+            {'detail': detail, 'ticket': ticket},
+            status=response_status,
+        )
 
 
 class OperationsBilletsView(APIView):
     permission_classes = [IsAdminCompagnieOrAgentGuichet]
 
     def get(self, request):
-        queryset = ticket_audit_queryset(request_company(request))
+        company, agency = ticket_management_scope(request.user)
+        queryset = ticket_audit_queryset(company, agency=agency)
         operation = str(request.query_params.get('operation') or '').strip()
         if operation:
             queryset = queryset.filter(new_values__operation=operation)

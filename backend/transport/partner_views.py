@@ -30,6 +30,12 @@ def _rating_summary(company):
     }
 
 
+def _public_reviewer_name(value):
+    name = str(value or '').strip()
+    initial = name[:1].upper()
+    return f'Voyageur {initial}.' if initial else 'Voyageur EVEX'
+
+
 def _serialize_station(agency):
     return {
         'id': str(agency.id),
@@ -95,7 +101,9 @@ def _serialize_company(company, request=None, include_details=False):
             'rating': review.rating,
             'comment': review.comment,
             'created_at': review.created_at,
-            'passenger_name': review.booking.passenger_name,
+            'passenger_name': _public_reviewer_name(
+                review.booking.passenger_name,
+            ),
             'route': (
                 f'{review.booking.trip.departure_city.name} → '
                 f'{review.booking.trip.arrival_city.name}'

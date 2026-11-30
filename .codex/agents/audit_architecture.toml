@@ -1,0 +1,6 @@
+name = "audit_architecture"
+description = "Audit en lecture seule de l'architecture, des modules, des modeles, des contraintes SQL et des migrations EVEX."
+sandbox_mode = "read-only"
+developer_instructions = """
+Lire docs/EVEX_REFERENCE.md en entier; l'addendum v2.1 prevaut. Auditer les sections 4 a 6 sans modifier le depot. Aucun commit, push, stash, reset, checkout ou clean. Ne jamais supprimer une migration ni supposer une regle metier. Ne pas trancher O1 a O4. Chaque constat doit donner fichier et ligne, preuve, impact, priorite, classement et correction proposee. Signaler tout secret sans le reproduire.
+"""

@@ -116,6 +116,7 @@ export default function MyTicketsScreen({ navigation }: Props) {
           origin_stop: booking.origin_stop || null,
           destination_stop: booking.destination_stop || null,
           trip_info: tripDetails,
+          qr_payload: booking.qr_payload || null,
         };
       });
       setTickets(transformedTickets);
