@@ -51,6 +51,7 @@ from .services.seat_inventory import occupied_booking_seat_numbers
 from .services.qr_tokens import build_qr_payload
 from .services.booking_policy import booking_is_closed
 from .ticketing import paid_legacy_bookings
+from payments.webhook_security import secure_qos_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -2154,14 +2155,10 @@ class WebhookQOSView(APIView):
     authentication_classes = []
     throttle_classes = [PaymentWebhookThrottle]
 
+    @secure_qos_webhook
     def post(self, request, *args, **kwargs):
         from .models import Reservation
         from .services import qos_service, reservation_service
-
-        signature = request.headers.get('X-QOS-Signature')
-        if not qos_service.valider_signature_webhook(request.body, signature):
-            logger.warning("Invalid QOS webhook signature")
-            return Response({'erreur': 'SIGNATURE_INVALIDE'}, status=status.HTTP_401_UNAUTHORIZED)
 
         payload = request.data
         reference = payload.get('reference') or payload.get('transref')

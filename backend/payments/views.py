@@ -10,6 +10,7 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from .models import Transaction
+from .webhook_security import secure_qos_webhook
 from .serializers import TransactionStatusRequestSerializer
 from .services import (
     check_transaction_status,
@@ -110,16 +111,8 @@ class QosPayWebhookView(APIView):
     authentication_classes = []
     throttle_classes = [QosWebhookRateThrottle]
 
+    @secure_qos_webhook
     def post(self, request):
-        from transport.services import qos_service
-
-        signature = request.headers.get('X-QOS-Signature')
-        if not qos_service.valider_signature_webhook(request.body, signature):
-            return Response(
-                {'detail': 'Signature webhook invalide.'},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
         payload = request.data
         transref = (
             payload.get('transref')
@@ -138,7 +131,7 @@ class QosPayWebhookView(APIView):
         # référence EVEX comme transref : les traiter ici évite qu'un billet
         # confirmé reste invisible lorsque l'application est fermée.
         from transport.models import Reservation
-        from transport.services import reservation_service
+        from transport.services import qos_service, reservation_service
 
         reservation = Reservation.objects.filter(reference_evex=transref).first()
         if reservation:

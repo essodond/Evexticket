@@ -330,6 +330,11 @@ QOSPAY_STATUS_URL_MOOV = config(
 )
 QOSPAY_CALLBACK_URL = config('QOSPAY_CALLBACK_URL', default='')
 QOSPAY_WEBHOOK_SECRET = config('QOSPAY_WEBHOOK_SECRET', default='')
+QOSPAY_WEBHOOK_TOLERANCE_SECONDS = config(
+    'QOSPAY_WEBHOOK_TOLERANCE_SECONDS',
+    default=300,
+    cast=int,
+)
 QOSPAY_TIMEOUT = config('QOSPAY_TIMEOUT', default=30, cast=int)
 QOSPAY_VERIFY_SSL = config('QOSPAY_VERIFY_SSL', default=True, cast=bool)
 

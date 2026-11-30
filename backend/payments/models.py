@@ -48,3 +48,31 @@ class Transaction(models.Model):
 
     def __str__(self):
         return f'{self.transref} - {self.method} - {self.status}'
+
+
+class WebhookEvent(models.Model):
+    STATUS_PROCESSING = 'processing'
+    STATUS_PROCESSED = 'processed'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_PROCESSING, 'En traitement'),
+        (STATUS_PROCESSED, 'Traité'),
+        (STATUS_FAILED, 'Échec'),
+    ]
+
+    provider = models.CharField(max_length=32, default='qospay')
+    event_id = models.CharField(max_length=128)
+    payload_hash = models.CharField(max_length=64)
+    provider_timestamp = models.DateTimeField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    response_status = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['provider', 'event_id'],
+                name='unique_webhook_event_per_provider',
+            ),
+        ]

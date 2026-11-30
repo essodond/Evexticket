@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import uuid
 from datetime import time, timedelta
 from unittest.mock import ANY, patch
 
@@ -13,6 +14,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from .models import Booking, City, Company, Reservation, ScheduledTrip, Siege, Trip
+from payments.models import WebhookEvent
 
 
 @override_settings(
@@ -134,11 +136,13 @@ class MobilePaymentTicketFlowTests(TestCase):
         )
         self.client = APIClient()
 
-    def signed_webhook(self, path, payload):
+    def signed_webhook(self, path, payload, *, event_id=None, timestamp=None):
         body = json.dumps(payload, separators=(',', ':'))
+        event_id = event_id or uuid.uuid4().hex
+        timestamp = str(timestamp or int(timezone.now().timestamp()))
         signature = hmac.new(
             b'test-webhook-secret',
-            body.encode(),
+            f'{timestamp}.{event_id}.'.encode() + body.encode(),
             hashlib.sha256,
         ).hexdigest()
         return self.client.post(
@@ -146,6 +150,8 @@ class MobilePaymentTicketFlowTests(TestCase):
             body,
             content_type='application/json',
             HTTP_X_QOS_SIGNATURE=f'sha256={signature}',
+            HTTP_X_QOS_EVENT_ID=event_id,
+            HTTP_X_QOS_TIMESTAMP=timestamp,
         )
 
     @patch('transport.services.qos_service.initier_paiement')
@@ -589,3 +595,45 @@ class MobilePaymentTicketFlowTests(TestCase):
         self.assertEqual(verify.call_count, 2)
         self.assertEqual(Reservation.objects.get(reference_evex=reference).statut_paiement, Reservation.STATUT_PAYE)
         self.assertEqual(len(self.client.get('/api/my-bookings/').data), 1)
+
+    @patch('transport.services.qos_service.initier_paiement')
+    def test_webhook_replay_is_recorded_and_processed_once(self, initiate):
+        initiate.return_value = {
+            'succes': True,
+            'transaction_id': 'EVEX-WEBHOOK-REPLAY',
+            'reference_qos': 'EVEX-WEBHOOK-REPLAY',
+        }
+        self.client.force_authenticate(self.passenger)
+        initiated = self.client.post('/api/payment/initier/', {
+            'voyage_id': str(self.voyage.id),
+            'numero_siege': '18',
+            'client_nom': 'Passager Replay',
+            'client_telephone': '90123456',
+            'montant_billet': 6000,
+            'operateur': 'flooz',
+        }, format='json')
+        reference = initiated.data['reference_evex']
+        payload = {'reference': reference, 'status': 'SUCCESS'}
+
+        with patch(
+            'transport.services.qos_service.verifier_paiement',
+            return_value={'statut': Reservation.STATUT_PAYE},
+        ) as verify:
+            first = self.signed_webhook(
+                '/api/payment/webhook/',
+                payload,
+                event_id='qos-event-replay-1',
+            )
+            second = self.signed_webhook(
+                '/api/payment/webhook/',
+                payload,
+                event_id='qos-event-replay-1',
+            )
+
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertTrue(second.data['duplicate'])
+        verify.assert_called_once()
+        event = WebhookEvent.objects.get(event_id='qos-event-replay-1')
+        self.assertEqual(event.status, WebhookEvent.STATUS_PROCESSED)
+        self.assertEqual(event.response_status, status.HTTP_200_OK)

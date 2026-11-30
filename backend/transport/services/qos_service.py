@@ -162,7 +162,7 @@ def calculer_montant_total(montant_billet):
     }
 
 
-def valider_webhook(request_body, signature_header):
+def valider_webhook(request_body, signature_header, timestamp=None, event_id=None):
     """Valide le HMAC du webhook; l'absence de secret échoue fermée."""
     secret = str(getattr(settings, 'QOSPAY_WEBHOOK_SECRET', '') or '')
     if not secret:
@@ -170,9 +170,25 @@ def valider_webhook(request_body, signature_header):
     supplied = str(signature_header or '')
     if supplied.lower().startswith('sha256='):
         supplied = supplied.split('=', 1)[1]
-    expected = hmac.new(secret.encode(), request_body, hashlib.sha256).hexdigest()
+    if timestamp is not None and event_id is not None:
+        signed_payload = (
+            f'{timestamp}.{event_id}.'.encode() + request_body
+        )
+    else:
+        signed_payload = request_body
+    expected = hmac.new(secret.encode(), signed_payload, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, supplied)
 
 
-def valider_signature_webhook(request_body, signature_header):
-    return valider_webhook(request_body, signature_header)
+def valider_signature_webhook(
+    request_body,
+    signature_header,
+    timestamp=None,
+    event_id=None,
+):
+    return valider_webhook(
+        request_body,
+        signature_header,
+        timestamp,
+        event_id,
+    )

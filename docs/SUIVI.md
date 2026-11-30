@@ -28,7 +28,7 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 | Phase 2 - P0-11 migrations au deploiement | orchestrateur | FAIT | JSON/YAML valides; start sans mutation DB; bash syntax NON VERIFIEE (WSL refuse) | Migrations retirees de `start.sh`; phases pre-deploy Render/Railway et release Procfile uniques; initialisation villes/superuser retiree du demarrage web. Migration 0006 preservee intacte. |
 | Phase 2 - P1-01 QR signes et controle atomique | orchestrateur | FAIT HORS PREUVE POSTGRESQL | Backend cible 44/44 dont 1 ignore PostgreSQL; suite 143/143 dont 1 ignore; Web 31/31; build/mobile/check/migrations/diff OK | QR sans PII, HMAC serveur, anciens QR non signes refuses, verrous de lignes et contraintes SQL contre deux validations. PostgreSQL local inaccessible: concurrence reelle NON VERIFIEE. |
 | Phase 2 - P0-12 commandes et secrets de demonstration | orchestrateur | FAIT | Backend cible 3/3; check OK; recherche des identifiants connus vide | DSN en dur retire; terminaison de sessions exige opt-in et `DATABASE_URL`; commandes creant des comptes previsibles ou supprimant les reservations desactivees. Aucune connexion ni suppression executee. |
-| Phase 2 - P1-11 signatures webhooks entrants | orchestrateur | PARTIEL SECURISE | Backend cible paiements 20/20; suite complete 147/147 dont 1 ignore PostgreSQL | Les deux routes exigent un HMAC et echouent en 401 si secret/signature absent. Anti-rejeu horodate et stockage durable restent a faire. |
+| Phase 2 - P1-11 webhooks entrants | orchestrateur | PARTIEL RENFORCE | Backend cible paiements 22/22; check/migrations OK | HMAC lie au timestamp et event ID, fenetre anti-rejeu, hash du payload et reception durable unique. Verification montant/devise fournisseur et concurrence PostgreSQL restent a renforcer. |
 | Phase 2 - confidentialite des logs reservation | orchestrateur | FAIT POUR LE FLUX BOOKING | Backend regression 32/32; test interdit nom/e-mail/telephone dans les logs | Requete/reponse completes retirees; seuls action, identifiants techniques, statut et compteurs sont journalises. Revue globale des logs fournisseurs encore a poursuivre. |
 | Phase 2 - hook Git post-commit | orchestrateur | FAIT / SYNTAXE NON VERIFIEE | Opt-in present; masquage d'echec absent | Aucun push par defaut; `EVEX_AUTO_PUSH=1` requis. Aucun commit ni push execute. Shell indisponible pour `sh -n`. |
 | Phase 2 - P1-03 verrou siege 5+2 minutes | orchestrateur | FAIT HORS ORCHESTRATION PERIODIQUE | Backend cible 28/28; check/migrations OK | GET siege sans mutation; purge a la tentative et commande planifiable; extension configurable de 2 minutes appliquee une seule fois apres initiation fournisseur. Celery reste absent. |
@@ -167,6 +167,13 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 - Dockerfile: utilisateur non-root, liveness et `collectstatic` sans `|| true`. Validation par moteur Docker: NON VERIFIEE, Docker Desktop n'est pas demarre.
 - ESLint: la portee exclut seulement les environnements, builds, backend et artefacts. `npm run lint`: ECHEC reel, 424 erreurs et 16 avertissements applicatifs; aucune regle ni aucun test n'a ete desactive.
 - Regression globale apres ces lots: `manage.py test --noinput`: SUCCES, 155 tests en 297,099 s, dont 1 test transactionnel PostgreSQL ignore; web `npm test -- --run`: SUCCES 31/31; mobile `tsc --noEmit`: SUCCES; `npm run build`: SUCCES en 15,91 s avec avertissement chunk 1 492,73 kB; plan de migration et `git diff --check`: SUCCES.
+
+## Validation anti-rejeu webhook du 30/11/2026
+
+- Migration additive `payments.0002_webhookevent`: identifiant fournisseur unique, hash SHA-256 du corps, timestamp fournisseur, statut et code de reponse; aucun payload brut ni PII n'est persiste.
+- La signature HMAC couvre `timestamp.event_id.body`; la fenetre configurable vaut 300 secondes. Un rejeu identique traite retourne le resultat idempotent sans second appel fournisseur; un event ID reutilise avec un autre hash est refuse en 409.
+- `manage.py test payments.tests transport.test_mobile_payment_tickets --noinput`: SUCCES, 22/22 en 32,763 s; `manage.py check` et `makemigrations --check --dry-run`: SUCCES.
+- La verification du montant et de la devise dans la reponse fournisseur, ainsi que la course PostgreSQL sur deux receptions simultanees, restent NON VERIFIEES.
 
 ## Livrables de phase 1
 

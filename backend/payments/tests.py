@@ -1,7 +1,12 @@
+import hashlib
+import hmac
+import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -87,6 +92,34 @@ class TransactionStatusSecurityTests(APITestCase):
             '/api/payments/webhook/',
             {'transref': self.transaction.transref},
             format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        check_status.assert_not_called()
+
+    @override_settings(
+        QOSPAY_WEBHOOK_SECRET='test-webhook-secret',
+        QOSPAY_WEBHOOK_TOLERANCE_SECONDS=300,
+    )
+    @patch('payments.views.check_transaction_status')
+    def test_legacy_webhook_rejects_stale_signed_event(self, check_status):
+        payload = {'transref': self.transaction.transref}
+        body = json.dumps(payload, separators=(',', ':'))
+        event_id = 'stale-event-1'
+        timestamp = str(int((timezone.now() - timedelta(minutes=10)).timestamp()))
+        signature = hmac.new(
+            b'test-webhook-secret',
+            f'{timestamp}.{event_id}.'.encode() + body.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
+        response = self.client.post(
+            '/api/payments/webhook/',
+            body,
+            content_type='application/json',
+            HTTP_X_QOS_SIGNATURE=f'sha256={signature}',
+            HTTP_X_QOS_EVENT_ID=event_id,
+            HTTP_X_QOS_TIMESTAMP=timestamp,
         )
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
