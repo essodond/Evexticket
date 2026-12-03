@@ -6,7 +6,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         raise CommandError(
-            'Commande désactivée : utilisez create_superuser.py avec les variables '
-            'DJANGO_SUPERUSER_* et créez les administrateurs compagnie depuis '
+            'Commande désactivée : utilisez manage.py createsuperuser ponctuellement '
+            'et créez les administrateurs compagnie depuis '
             "l'administration EVEX. Aucun mot de passe par défaut n'est autorisé."
         )

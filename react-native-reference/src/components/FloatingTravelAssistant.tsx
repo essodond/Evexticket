@@ -12,6 +12,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import type {
+  ExpoSpeechRecognitionErrorEvent,
+  ExpoSpeechRecognitionResultEvent,
+} from 'expo-speech-recognition';
 
 import { COLORS } from '../constants/colors';
 import {
@@ -41,7 +45,7 @@ const FloatingTravelAssistant = forwardRef<FloatingTravelAssistantHandle, Props>
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [provider, setProvider] = useState<'openai' | 'fallback' | null>(null);
-  const speechModuleRef = useRef<any>(null);
+  const speechModuleRef = useRef<typeof import('expo-speech-recognition')['ExpoSpeechRecognitionModule'] | null>(null);
   const speechSubscriptionsRef = useRef<Array<{ remove: () => void }>>([]);
 
   const runSearch = useCallback(async (value: string) => {
@@ -111,7 +115,7 @@ const FloatingTravelAssistant = forwardRef<FloatingTravelAssistantHandle, Props>
           setListening(false);
           clearSpeechSubscriptions();
         }),
-        speechModule.addListener('result', (event: any) => {
+        speechModule.addListener('result', (event: ExpoSpeechRecognitionResultEvent) => {
           const transcript = event.results[0]?.transcript?.trim() || '';
           if (!transcript) return;
           setQuery(transcript);
@@ -120,7 +124,7 @@ const FloatingTravelAssistant = forwardRef<FloatingTravelAssistantHandle, Props>
             void runSearch(transcript);
           }
         }),
-        speechModule.addListener('error', (event: any) => {
+        speechModule.addListener('error', (event: ExpoSpeechRecognitionErrorEvent) => {
           if (event.error === 'aborted') return;
           setListening(false);
           const permissionError = ['not-allowed', 'service-not-allowed'].includes(event.error);

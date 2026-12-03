@@ -16,7 +16,6 @@ import {
   View,
 } from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
 import StarRating from '../components/StarRating';
 import { COLORS } from '../constants/colors';
@@ -64,7 +63,6 @@ const formatDistance = (distance?: number | null) => {
 
 export default function CompanyDetailsScreen({ navigation, route }: Props) {
   const { companyId, preferredCityName } = route.params;
-  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
   const lastMapRegionRef = useRef<Region | null>(null);
   const [company, setCompany] = useState<PartnerCompany | null>(null);

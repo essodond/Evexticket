@@ -6,6 +6,7 @@ import type { PlatformAdminCompany } from '../../services/api';
 import { AdminError, AdminLoading, AdminMetricCard, AdminModal, AdminPageShell, EmptyState, Field, PrimaryButton, SecondaryButton, StatusBadge, inputClass, money, number, selectClass, shortDate } from './AdminUI';
 
 const emptyCompany = { name: '', description: '', address: '', phone: '', email: '', website: '', commission_rate: '10', admin_first_name: '', admin_last_name: '', admin_email: '', admin_password: '' };
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
 export const AdminCompaniesPage: React.FC = () => {
   const [companies, setCompanies] = useState<PlatformAdminCompany[]>([]);
@@ -15,11 +16,11 @@ export const AdminCompaniesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => { setLoading(true); try { setCompanies(await apiService.getPlatformAdminCompanies(filters)); setError(null); } catch (err: any) { setError(err?.message || 'Impossible de charger les compagnies.'); } finally { setLoading(false); } }, [filters]);
+  const load = useCallback(async () => { setLoading(true); try { setCompanies(await apiService.getPlatformAdminCompanies(filters)); setError(null); } catch (error: unknown) { setError(errorMessage(error, 'Impossible de charger les compagnies.')); } finally { setLoading(false); } }, [filters]);
   useEffect(() => { const id = window.setTimeout(() => void load(), 250); return () => window.clearTimeout(id); }, [load]);
 
-  const create = async (event: React.FormEvent) => { event.preventDefault(); setSaving(true); setError(null); try { await apiService.createPlatformAdminCompany({ ...form, commission_rate: Number(form.commission_rate) }); setModal(false); setForm(emptyCompany); await load(); } catch (err: any) { setError(err?.message || 'Création impossible.'); } finally { setSaving(false); } };
-  const toggle = async (company: PlatformAdminCompany) => { const next = !company.is_active; const reason = next ? 'Réactivation depuis le portail administrateur' : window.prompt(`Pourquoi suspendre ${company.name} ?`, '')?.trim(); if (!next && !reason) return; try { await apiService.setPlatformAdminCompanyStatus(company.id, next, reason || ''); await load(); } catch (err: any) { setError(err?.message || 'Mise à jour impossible.'); } };
+  const create = async (event: React.FormEvent) => { event.preventDefault(); setSaving(true); setError(null); try { await apiService.createPlatformAdminCompany({ ...form, commission_rate: Number(form.commission_rate) }); setModal(false); setForm(emptyCompany); await load(); } catch (error: unknown) { setError(errorMessage(error, 'Création impossible.')); } finally { setSaving(false); } };
+  const toggle = async (company: PlatformAdminCompany) => { const next = !company.is_active; const reason = next ? 'Réactivation depuis le portail administrateur' : window.prompt(`Pourquoi suspendre ${company.name} ?`, '')?.trim(); if (!next && !reason) return; try { await apiService.setPlatformAdminCompanyStatus(company.id, next, reason || ''); await load(); } catch (error: unknown) { setError(errorMessage(error, 'Mise à jour impossible.')); } };
 
   return <AdminPageShell title="Compagnies" description="Créez les partenaires, leurs comptes administrateurs, contrôlez leur statut et accédez à leur activité détaillée." actions={<div className="flex flex-wrap gap-2"><SecondaryButton onClick={() => void apiService.downloadPlatformAdminExport('companies')}><Download className="h-4 w-4" /> Exporter</SecondaryButton><PrimaryButton onClick={() => setModal(true)}><Plus className="h-4 w-4" /> Nouvelle compagnie</PrimaryButton></div>}>
     <AdminError message={error} onRetry={() => void load()} />
@@ -40,11 +41,11 @@ export const AdminCompanyDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => { setLoading(true); try { const result = await apiService.getPlatformAdminCompany(companyId); setCompany(result); setCommission(String(result.commission_rate)); setError(null); } catch (err: any) { setError(err?.message || 'Impossible de charger cette compagnie.'); } finally { setLoading(false); } }, [companyId]);
+  const load = useCallback(async () => { setLoading(true); try { const result = await apiService.getPlatformAdminCompany(companyId); setCompany(result); setCommission(String(result.commission_rate)); setError(null); } catch (error: unknown) { setError(errorMessage(error, 'Impossible de charger cette compagnie.')); } finally { setLoading(false); } }, [companyId]);
   useEffect(() => { void load(); }, [load]);
-  const saveCommission = async () => { setSaving(true); try { await apiService.updatePlatformAdminCompany(companyId, { commission_rate: Number(commission) } as Partial<PlatformAdminCompany>); await load(); } catch (err: any) { setError(err?.message || 'Commission invalide.'); } finally { setSaving(false); } };
-  const createAdmin = async (event: React.FormEvent) => { event.preventDefault(); setSaving(true); try { await apiService.createPlatformCompanyAdmin(companyId, adminForm); setAdminModal(false); setAdminForm({ first_name: '', last_name: '', email: '', password: '' }); await load(); } catch (err: any) { setError(err?.message || 'Création du compte impossible.'); } finally { setSaving(false); } };
-  const toggle = async () => { if (!company) return; const next = !company.is_active; const reason = next ? 'Réactivation depuis la fiche compagnie' : window.prompt('Justification de la suspension :', '')?.trim(); if (!next && !reason) return; try { await apiService.setPlatformAdminCompanyStatus(company.id, next, reason || ''); await load(); } catch (err: any) { setError(err?.message || 'Mise à jour impossible.'); } };
+  const saveCommission = async () => { setSaving(true); try { await apiService.updatePlatformAdminCompany(companyId, { commission_rate: Number(commission) } as Partial<PlatformAdminCompany>); await load(); } catch (error: unknown) { setError(errorMessage(error, 'Commission invalide.')); } finally { setSaving(false); } };
+  const createAdmin = async (event: React.FormEvent) => { event.preventDefault(); setSaving(true); try { await apiService.createPlatformCompanyAdmin(companyId, adminForm); setAdminModal(false); setAdminForm({ first_name: '', last_name: '', email: '', password: '' }); await load(); } catch (error: unknown) { setError(errorMessage(error, 'Création du compte impossible.')); } finally { setSaving(false); } };
+  const toggle = async () => { if (!company) return; const next = !company.is_active; const reason = next ? 'Réactivation depuis la fiche compagnie' : window.prompt('Justification de la suspension :', '')?.trim(); if (!next && !reason) return; try { await apiService.setPlatformAdminCompanyStatus(company.id, next, reason || ''); await load(); } catch (error: unknown) { setError(errorMessage(error, 'Mise à jour impossible.')); } };
 
   return <AdminPageShell title={company?.name || 'Fiche compagnie'} description="Consultez les comptes, implantations, performances et paramètres propres à ce partenaire." actions={<Link to="/admin/compagnies" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600"><ArrowLeft className="h-4 w-4" /> Retour</Link>}>
     <AdminError message={error} onRetry={() => void load()} />{loading ? <AdminLoading /> : company && <>

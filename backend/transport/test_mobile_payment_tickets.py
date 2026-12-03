@@ -14,7 +14,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from .models import Booking, City, Company, Reservation, ScheduledTrip, Siege, Trip
-from payments.models import WebhookEvent
+from payments.models import OutboxEvent, WebhookEvent
 
 
 @override_settings(
@@ -96,6 +96,29 @@ class QosOperatorConfigurationTests(SimpleTestCase):
         self.assertFalse(result['succes'])
         self.assertTrue(result['indetermine'])
 
+    @patch('transport.services.qos_service.QosPayService.get_transaction_status')
+    def test_status_adapter_extracts_provider_payment_facts(self, get_status):
+        from .services import qos_service
+
+        get_status.return_value = {
+            'responsecode': '00',
+            'data': {
+                'transref': 'EVEX-FACTS-001',
+                'amount': '6500',
+                'currency': 'XOF',
+            },
+        }
+
+        result = qos_service.verifier_paiement(
+            'EVEX-FACTS-001',
+            Reservation.OPERATEUR_FLOOZ,
+        )
+
+        self.assertEqual(result['statut'], Reservation.STATUT_PAYE)
+        self.assertEqual(result['provider_reference'], 'EVEX-FACTS-001')
+        self.assertEqual(result['provider_amount'], '6500')
+        self.assertEqual(result['provider_currency'], 'XOF')
+
 
 @override_settings(QOSPAY_WEBHOOK_SECRET='test-webhook-secret')
 class MobilePaymentTicketFlowTests(TestCase):
@@ -154,6 +177,15 @@ class MobilePaymentTicketFlowTests(TestCase):
             HTTP_X_QOS_TIMESTAMP=timestamp,
         )
 
+    @staticmethod
+    def paid_verification(reservation):
+        return {
+            'statut': Reservation.STATUT_PAYE,
+            'provider_reference': reservation.transaction_id_qos or reservation.reference_evex,
+            'provider_amount': reservation.montant_total,
+            'provider_currency': 'XOF',
+        }
+
     @patch('transport.services.qos_service.initier_paiement')
     def test_confirmed_payment_is_immediately_visible_and_tracks_for_owner(self, initiate):
         initiate.return_value = {
@@ -205,7 +237,7 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
-            return_value={'statut': Reservation.STATUT_PAYE},
+            return_value=self.paid_verification(reservation),
         ):
             verified = self.client.get(
                 f'/api/payment/verifier/{reservation.reference_evex}/',
@@ -219,6 +251,7 @@ class MobilePaymentTicketFlowTests(TestCase):
         )
         self.assertNotIn('Passager Mobile', str(verified.data['qr_payload']))
         self.assertNotIn('22890123456', str(verified.data['qr_payload']))
+
         reservation.refresh_from_db()
         self.assertEqual(reservation.statut_paiement, Reservation.STATUT_PAYE)
         self.assertEqual(Siege.objects.get(pk=reservation.siege_id).statut, Siege.STATUT_OCCUPE)
@@ -251,6 +284,57 @@ class MobilePaymentTicketFlowTests(TestCase):
             f'/api/scheduled_trips/{self.voyage.id}/tracking/',
         )
         self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+    @patch('transport.services.qos_service.initier_paiement')
+    def test_paid_status_requires_matching_provider_reference_amount_and_currency(self, initiate):
+        initiate.side_effect = lambda phone, amount, reference, operator, description: {
+            'succes': True,
+            'transaction_id': reference,
+            'reference_qos': reference,
+        }
+        self.client.force_authenticate(self.passenger)
+
+        mismatches = [
+            {'provider_reference': 'QOS-AUTRE-REFERENCE'},
+            {'provider_amount': 1},
+            {'provider_currency': 'USD'},
+            {'provider_amount': None},
+        ]
+        for index, mismatch in enumerate(mismatches, start=19):
+            with self.subTest(mismatch=mismatch):
+                # Ce test porte sur le rapprochement financier, pas sur le
+                # throttle d'initialisation déjà couvert séparément.
+                cache.clear()
+                initiated = self.client.post('/api/payment/initier/', {
+                    'voyage_id': str(self.voyage.id),
+                    'numero_siege': str(index),
+                    'client_nom': 'Passager Contrôle Financier',
+                    'client_telephone': '90123456',
+                    'montant_billet': 6000,
+                    'operateur': 'flooz',
+                }, format='json')
+                reservation = Reservation.objects.get(
+                    reference_evex=initiated.data['reference_evex'],
+                )
+                verification = self.paid_verification(reservation)
+                verification.update(mismatch)
+
+                with patch(
+                    'transport.services.qos_service.verifier_paiement',
+                    return_value=verification,
+                ):
+                    response = self.client.get(
+                        f'/api/payment/verifier/{reservation.reference_evex}/',
+                    )
+
+                self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+                self.assertEqual(response.data['erreur'], 'PAIEMENT_INCOHERENT')
+                reservation.refresh_from_db()
+                self.assertEqual(
+                    reservation.statut_paiement,
+                    Reservation.STATUT_EN_ATTENTE,
+                )
+                self.assertFalse(reservation.historiques_reversement.exists())
 
     def test_payment_rejects_tampered_price_and_invalid_seat(self):
         self.client.force_authenticate(self.passenger)
@@ -413,6 +497,12 @@ class MobilePaymentTicketFlowTests(TestCase):
         self.assertEqual(paid.statut_paiement, Reservation.STATUT_PAYE)
         self.assertEqual(paid.siege.statut, Siege.STATUT_OCCUPE)
         self.assertEqual(paid.historiques_reversement.count(), 1)
+        self.assertEqual(
+            OutboxEvent.objects.filter(
+                event_key=f'payment-confirmed:{paid.pk}',
+            ).count(),
+            1,
+        )
 
         reservation_service.declencher_reversement(paid)
         self.assertEqual(paid.historiques_reversement.count(), 1)
@@ -442,7 +532,7 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
-            return_value={'statut': Reservation.STATUT_PAYE},
+            return_value=self.paid_verification(reservation),
         ) as verify:
             confirmed = self.client.get(
                 f'/api/payment/verifier/{reservation.reference_evex}/',
@@ -477,7 +567,7 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
-            return_value={'statut': Reservation.STATUT_PAYE},
+            return_value=self.paid_verification(reservation),
         ):
             verified = self.client.get(f'/api/payment/verifier/{reservation.reference_evex}/')
 
@@ -524,7 +614,7 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
-            return_value={'statut': Reservation.STATUT_PAYE},
+            return_value=self.paid_verification(reservation),
         ):
             verified = self.client.get(f'/api/payment/verifier/{reservation.reference_evex}/')
 
@@ -578,7 +668,9 @@ class MobilePaymentTicketFlowTests(TestCase):
             'transport.services.qos_service.verifier_paiement',
             side_effect=[
                 {'statut': Reservation.STATUT_EN_ATTENTE},
-                {'statut': Reservation.STATUT_PAYE},
+                self.paid_verification(
+                    Reservation.objects.get(reference_evex=reference)
+                ),
             ],
         ) as verify:
             pending_callback = self.signed_webhook(
@@ -617,7 +709,9 @@ class MobilePaymentTicketFlowTests(TestCase):
 
         with patch(
             'transport.services.qos_service.verifier_paiement',
-            return_value={'statut': Reservation.STATUT_PAYE},
+            return_value=self.paid_verification(
+                Reservation.objects.get(reference_evex=reference)
+            ),
         ) as verify:
             first = self.signed_webhook(
                 '/api/payment/webhook/',

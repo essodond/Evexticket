@@ -17,6 +17,8 @@ import {
   shortDate,
 } from './AdminUI';
 
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+
 export const AdminVoyagesPage: React.FC = () => {
   const [voyages, setVoyages] = useState<PlatformAdminVoyage[]>([]);
   const [companies, setCompanies] = useState<PlatformAdminCompany[]>([]);
@@ -34,8 +36,8 @@ export const AdminVoyagesPage: React.FC = () => {
       setVoyages(items);
       setCompanies(companyItems);
       setError(null);
-    } catch (err: any) {
-      setError(err?.message || 'Impossible de charger les voyages.');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Impossible de charger les voyages.'));
     } finally {
       setLoading(false);
     }
@@ -55,8 +57,8 @@ export const AdminVoyagesPage: React.FC = () => {
     try {
       await apiService.setPlatformAdminVoyageStatus(voyage.id, next, reason || '');
       await load();
-    } catch (err: any) {
-      setError(err?.message || 'Mise à jour impossible.');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Mise à jour impossible.'));
     }
   };
 
@@ -163,8 +165,8 @@ export const AdminTicketsPage: React.FC = () => {
       setTickets(items);
       setCompanies(companyItems);
       setError(null);
-    } catch (err: any) {
-      setError(err?.message || 'Impossible de charger les billets.');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Impossible de charger les billets.'));
     } finally {
       setLoading(false);
     }

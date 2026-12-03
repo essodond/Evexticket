@@ -5,7 +5,7 @@
 // - Les méthodes retournent déjà le JSON parsé.
 // - Si le backend renvoie un objet paginé { count, next, results: [...] },
 //   la méthode normalize et retourne directement `results` pour simplifier l'appelant.
-// - L'authentification peut être gérée via un token stocké en localStorage (authToken).
+// - L'authentification peut être gérée via un token stocké en sessionStorage (authToken).
 //   Le token est ajouté dans l'en-tête Authorization: 'Token <token>' par request().
 // - La méthode request utilise `credentials: 'include'` pour supporter la SessionAuthentication
 //   si le backend utilise des cookies.
@@ -18,6 +18,34 @@ const API_BASE_URL = (
 
 // Types pour les données
 export type ApiId = string | number;
+
+type JsonRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const getStoredAuthToken = (): string | null =>
+  typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('authToken') : null;
+
+const responseDetail = (value: unknown, fallback: string): string => {
+  if (!isRecord(value)) return fallback;
+  const detail = value.detail ?? value.error;
+  return typeof detail === 'string' ? detail : fallback;
+};
+
+class ApiRequestError extends Error {
+  status: number;
+  data: unknown;
+  retryAfterSeconds?: number;
+
+  constructor(message: string, status: number, data: unknown, retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.data = data;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
 
 export type SafetyIncidentType = 'accident' | 'breakdown' | 'medical' | 'road_hazard' | 'security' | 'other';
 export type SafetyTravelState = 'continuing' | 'stopped' | 'unknown';
@@ -105,6 +133,35 @@ export interface Company {
   trips_count?: number;
 }
 
+export interface User {
+  id: ApiId;
+  username?: string;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  phone_number?: string;
+  is_staff?: boolean;
+  is_superuser?: boolean;
+  is_company_admin?: boolean;
+  is_active?: boolean;
+  date_joined?: string;
+  created_at?: string;
+}
+
+export type AuthUser = Partial<User> & {
+  company_id?: ApiId | null;
+  company_name?: string | null;
+  is_guichet_agent?: boolean;
+  role?: string;
+  phone?: string | null;
+  last_login?: string | null;
+};
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
 export type CompanyFilter = 'active' | 'deleted' | 'all';
 
 export interface Trip {
@@ -134,11 +191,18 @@ export interface ScheduledTrip extends Trip {
   date: string;
   scheduled_trip_id?: ApiId;
   trip_id?: ApiId;
-  seats?: any[];
-  stops?: any[];
+  seats?: unknown[];
+  stops?: TripStop[];
   badge?: string | null;
   badge_label?: string | null;
   booking_closed?: boolean;
+}
+
+export interface TripStop {
+  id?: ApiId;
+  city: ApiId;
+  sequence: number;
+  segment_price: number | null;
 }
 
 export interface Booking {
@@ -154,8 +218,10 @@ export interface Booking {
   total_price: number;
   booking_date: string;
   travel_date: string;
+  scheduled_trip_date?: string;
   notes?: string;
   user?: ApiId;
+  qr_payload?: Record<string, string | number> | null;
 }
 
 export type QosOperator = 'flooz' | 'tmoney';
@@ -192,6 +258,7 @@ export interface VerifyQosPaymentResponse {
   siege: string;
   paye: boolean;
   message: string;
+  qr_payload?: Record<string, string | number> | null;
 }
 
 export interface DashboardStats {
@@ -236,7 +303,7 @@ export interface CompanyStats {
     tickets: number;
     revenue: number;
   }>;
-  recent_guichet_sales: any[];
+  recent_guichet_sales: GuichetSale[];
 }
 
 export interface PlatformAdminUser {
@@ -690,7 +757,7 @@ class ApiService {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('authToken') : null;
+    const token = getStoredAuthToken();
     const defaultHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -718,18 +785,18 @@ class ApiService {
 
       if (!response.ok) {
         // essayer de parser le body pour obtenir un message d'erreur
-        let errorData: any = null;
+        let errorData: unknown = null;
         try {
           errorData = await response.json();
-        } catch (e) {
+        } catch {
           try {
             errorData = await response.text();
-          } catch (e2) {
+          } catch {
             errorData = null;
           }
         }
 
-        let message = (errorData && (errorData.detail || errorData.error || JSON.stringify(errorData))) || `HTTP error! status: ${response.status}`;
+        let message = responseDetail(errorData, `HTTP error! status: ${response.status}`);
         let retryAfterSeconds: number | undefined;
         if (response.status === 429) {
           const headerWait = Number(response.headers.get('Retry-After'));
@@ -744,11 +811,7 @@ class ApiService {
           );
           message = `Trop de demandes ont été envoyées. Réessayez dans ${retryAfterSeconds} seconde${retryAfterSeconds > 1 ? 's' : ''}.`;
         }
-        const err: any = new Error(message);
-        err.status = response.status;
-        err.data = errorData;
-        err.retryAfterSeconds = retryAfterSeconds;
-        throw err;
+        throw new ApiRequestError(message, response.status, errorData, retryAfterSeconds);
       }
 
       // Some endpoints (DELETE) may return 204 No Content — response.json() would throw.
@@ -759,10 +822,10 @@ class ApiService {
         return (null as unknown) as T;
       }
 
-      let data: any;
+      let data: unknown;
       try {
         data = JSON.parse(text);
-      } catch (e) {
+      } catch {
         // If response is not JSON for some reason, return raw text
         return (text as unknown) as T;
       }
@@ -773,11 +836,11 @@ class ApiService {
 
       // DRF pagination: responses for list endpoints may be { count, next, previous, results: [...] }
       // Normalize by returning the inner `results` array when present so callers can always expect an array.
-      if (data && typeof data === 'object' && Array.isArray((data as any).results)) {
-        return (data as any).results as T;
+      if (isRecord(data) && Array.isArray(data.results)) {
+        return data.results as T;
       }
 
-      return data;
+      return data as T;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw new Error('La requête a expiré. Vérifiez votre connexion ou réessayez.');
@@ -791,15 +854,17 @@ class ApiService {
 
   // Stocker le token dans localStorageet mettre l'en-tête Authorization
   setAuthToken(token: string | null) {
-    if (token) {
-      localStorage.setItem('authToken', token);
-    } else {
-      localStorage.removeItem('authToken');
-      try {
+    try {
+      if (token) {
+        sessionStorage.setItem('authToken', token);
+      } else {
+        sessionStorage.removeItem('authToken');
         localStorage.removeItem('username');
-      } catch (e) {
-        // ignore
       }
+      // Remove tokens persisted by older web builds.
+      localStorage.removeItem('authToken');
+    } catch {
+      // Storage can be unavailable in private mode.
     }
   }
 
@@ -905,10 +970,11 @@ class ApiService {
    * Flatten scheduled trip objects: the backend returns { id, trip_info: {...}, date, ... }
    * but the frontend expects flat objects with all Trip fields + scheduled trip fields.
    */
-  private flattenScheduledTrips(data: any[]): ScheduledTrip[] {
+  private flattenScheduledTrips(data: unknown): ScheduledTrip[] {
     if (!Array.isArray(data)) return [];
-    return data.map((item: any) => {
-      if (item && item.trip_info && typeof item.trip_info === 'object') {
+    return data.filter(isRecord).map((raw) => {
+      const item = raw as Partial<ScheduledTrip> & { id?: ApiId; trip_info?: Trip };
+      if (item.trip_info) {
         return {
           ...item.trip_info,
           scheduled_trip_id: item.id,
@@ -926,12 +992,12 @@ class ApiService {
           arrival_city_display: item.arrival_city_display || item.trip_info.arrival_city_name,
         };
       }
-      return item;
+      return item as ScheduledTrip;
     });
   }
 
   async searchScheduledTrips(params: TripSearchParams): Promise<ScheduledTrip[]> {
-    const raw = await this.request<any[]>('/scheduled_trips/search/', {
+    const raw = await this.request<unknown[]>('/scheduled_trips/search/', {
       method: 'POST',
       body: JSON.stringify(params),
     });
@@ -941,16 +1007,16 @@ class ApiService {
   // Voyages datés
   async getScheduledTrips(companyId?: ApiId): Promise<ScheduledTrip[]> {
     const query = companyId ? `?company_id=${encodeURIComponent(String(companyId))}` : '';
-    const raw = await this.request<any[]>(`/scheduled_trips/${query}`);
+    const raw = await this.request<unknown[]>(`/scheduled_trips/${query}`);
     return this.flattenScheduledTrips(raw);
   }
 
   async getScheduledTrip(id: ApiId): Promise<ScheduledTrip> {
-    const raw = await this.request<any>(`/scheduled_trips/${id}/`);
+    const raw = await this.request<unknown>(`/scheduled_trips/${id}/`);
     return this.flattenScheduledTrips([raw])[0];
   }
 
-  async createScheduledTrip(scheduledTrip: Omit<ScheduledTrip, 'arrival_city_name' | 'available_seats' | 'bookings_count' | 'company_name' | 'created_at' | 'departure_city_name' | 'id' | 'updated_at'>): Promise<ScheduledTrip> {
+  async createScheduledTrip(scheduledTrip: { trip: ApiId; date: string; is_active: boolean }): Promise<ScheduledTrip> {
     return this.request<ScheduledTrip>('/scheduled_trips/', {
       method: 'POST',
       body: JSON.stringify(scheduledTrip),
@@ -1054,16 +1120,16 @@ class ApiService {
 
   // Utilisateurs (endpoints administratifs)
   // Remarque: ces endpoints doivent exister côté backend Django (/users/)
-  async getUsers(): Promise<any[]> {
-    return this.request<any[]>('/users/');
+  async getUsers(): Promise<User[]> {
+    return this.request<User[]>('/users/');
   }
 
-  async getUser(id: ApiId): Promise<any> {
-    return this.request<any>(`/users/${id}/`);
+  async getUser(id: ApiId): Promise<User> {
+    return this.request<User>(`/users/${id}/`);
   }
 
-  async updateUser(id: ApiId, user: Partial<any>): Promise<any> {
-    return this.request<any>(`/users/${id}/`, {
+  async updateUser(id: ApiId, user: Partial<User>): Promise<User> {
+    return this.request<User>(`/users/${id}/`, {
       method: 'PUT',
       body: JSON.stringify(user),
     });
@@ -1173,7 +1239,7 @@ class ApiService {
   }
 
   async downloadPlatformAdminExport(resource: 'companies' | 'users' | 'tickets' | 'finance'): Promise<void> {
-    const token = localStorage.getItem('authToken');
+    const token = getStoredAuthToken();
     const response = await fetch(`${this.baseURL}/platform-admin/exports/${resource}/`, {
       headers: token ? { Authorization: `Token ${token}` } : {},
     });
@@ -1207,8 +1273,8 @@ class ApiService {
     return this.request<GuichetSaleReceipt>('/guichet/ventes/creer/', { method: 'POST', body: JSON.stringify(payload) });
   }
 
-  async annulerVenteGuichet(ref: string): Promise<any> {
-    return this.request<any>(`/guichet/ventes/${encodeURIComponent(ref)}/annuler/`, { method: 'DELETE' });
+  async annulerVenteGuichet(ref: string): Promise<{ status: string; detail?: string }> {
+    return this.request<{ status: string; detail?: string }>(`/guichet/ventes/${encodeURIComponent(ref)}/annuler/`, { method: 'DELETE' });
   }
 
   async scannerQrGuichet(payload: { qr_code_data: string | Record<string, unknown> }): Promise<GuichetScanResult> {
@@ -1270,8 +1336,8 @@ class ApiService {
     return this.request<GuichetAgent[]>('/guichet/agents/');
   }
 
-  async createGuichetAgent(payload: { nom: string; prenom: string; telephone: string; email: string; password: string; }): Promise<any> {
-    return this.request<any>('/guichet/agents/creer/', { method: 'POST', body: JSON.stringify(payload) });
+  async createGuichetAgent(payload: { nom: string; prenom: string; telephone: string; email: string; password: string; }): Promise<GuichetAgent> {
+    return this.request<GuichetAgent>('/guichet/agents/creer/', { method: 'POST', body: JSON.stringify(payload) });
   }
 
   async setGuichetAgentActive(agentId: ApiId, actif: boolean): Promise<{ status: string; actif: boolean }> {
@@ -1402,20 +1468,20 @@ class ApiService {
   }
 
   // Authentification (pour l'instant, simulation)
-  async login(username: string, password: string): Promise<{ token: string; user: any }> {
+  async login(username: string, password: string): Promise<AuthResponse> {
     return this.loginClient(username, password);
   }
 
-  async loginClient(identifier: string, secret: string): Promise<{ token: string; user: any }> {
+  async loginClient(identifier: string, secret: string): Promise<AuthResponse> {
     const payload = identifier.includes('@')
       ? { email: identifier, password: secret }
       : { phone: identifier, pin: secret };
-    const resp = await this.request<{ token: string; user: any }>('/auth/client/login/', {
+    const resp = await this.request<AuthResponse>('/auth/client/login/', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     this.setAuthToken(resp.token);
-    try { localStorage.setItem('username', identifier); } catch (e) { }
+    try { localStorage.setItem('username', identifier); } catch { /* Storage can be unavailable. */ }
     return resp;
   }
 
@@ -1452,49 +1518,49 @@ class ApiService {
     });
   }
 
-  async loginUnifiedEmail(email: string, password: string): Promise<{ token: string; user: any }> {
-    const resp = await this.request<{ token: string; user: any }>('/login/', {
+  async loginUnifiedEmail(email: string, password: string): Promise<AuthResponse> {
+    const resp = await this.request<AuthResponse>('/login/', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     this.setAuthToken(resp.token);
-    try { localStorage.setItem('username', email); } catch (e) { }
+    try { localStorage.setItem('username', email); } catch { /* Storage can be unavailable. */ }
     return resp;
   }
 
-  async loginCompanyAdmin(email: string, password: string): Promise<{ token: string; user: any }> {
-    const resp = await this.request<{ token: string; user: any }>('/auth/company/login/', {
+  async loginCompanyAdmin(email: string, password: string): Promise<AuthResponse> {
+    const resp = await this.request<AuthResponse>('/auth/company/login/', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     this.setAuthToken(resp.token);
-    try { localStorage.setItem('username', email); } catch (e) { }
+    try { localStorage.setItem('username', email); } catch { /* Storage can be unavailable. */ }
     return resp;
   }
 
-  async loginGuichetAgent(email: string, password: string): Promise<{ token: string; user: any }> {
-    const resp = await this.request<{ token: string; user: any }>('/auth/guichet/login/', {
+  async loginGuichetAgent(email: string, password: string): Promise<AuthResponse> {
+    const resp = await this.request<AuthResponse>('/auth/guichet/login/', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     this.setAuthToken(resp.token);
-    try { localStorage.setItem('username', email); } catch (e) { }
+    try { localStorage.setItem('username', email); } catch { /* Storage can be unavailable. */ }
     return resp;
   }
 
-  async loginSuperAdmin(email: string, password: string): Promise<{ token: string; user: any }> {
-    const resp = await this.request<{ token: string; user: any }>('/auth/admin/login/', {
+  async loginSuperAdmin(email: string, password: string): Promise<AuthResponse> {
+    const resp = await this.request<AuthResponse>('/auth/admin/login/', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     this.setAuthToken(resp.token);
-    try { localStorage.setItem('username', email); } catch (e) { }
+    try { localStorage.setItem('username', email); } catch { /* Storage can be unavailable. */ }
     return resp;
   }
 
-  async loginLegacy(username: string, password: string): Promise<{ token: string; user: any }> {
+  async loginLegacy(username: string, password: string): Promise<AuthResponse> {
     // Obtenir token via endpoint DRF authtoken (email ou téléphone)
-    const payload: any = { password };
+    const payload: { password: string; email?: string; phone?: string; username?: string } = { password };
     if (username && username.includes('@')) {
       payload.email = username;
     } else if (username) {
@@ -1525,33 +1591,36 @@ class ApiService {
     }
 
     if (!tokenResp.ok) {
-      const errorData = await tokenResp.json().catch(() => ({}));
-      throw new Error(errorData.detail || 'Erreur lors de la connexion');
+      const errorData: unknown = await tokenResp.json().catch(() => ({}));
+      throw new Error(responseDetail(errorData, 'Erreur lors de la connexion'));
     }
 
-    const tokenData = await tokenResp.json();
+    const tokenData: unknown = await tokenResp.json();
+    if (!isRecord(tokenData) || typeof tokenData.token !== 'string') {
+      throw new Error('Réponse de connexion invalide.');
+    }
     const token = tokenData.token;
     this.setAuthToken(token);
 
     // Récupérer les informations utilisateur
-    let user = { username };
+    let user: AuthUser = { username };
     try {
-      const me = await this.request<any>('/me/');
+      const me = await this.request<AuthUser>('/me/');
       user = me;
-      try { localStorage.setItem('user', JSON.stringify(user)); } catch (e) { }
-    } catch (e) {
+      try { localStorage.setItem('user', JSON.stringify(user)); } catch { /* Storage can be unavailable. */ }
+    } catch {
       // fallback
     }
 
     // Persist username for UI (profile initial)
-    try { localStorage.setItem('username', username); } catch (e) { }
+    try { localStorage.setItem('username', username); } catch { /* Storage can be unavailable. */ }
 
     return { token, user };
   }
 
   // Récupérer l'utilisateur courant à partir de l'API (/me/)
-  async getMe(): Promise<any> {
-    return this.request<any>('/me/');
+  async getMe(): Promise<AuthUser> {
+    return this.request<AuthUser>('/me/');
   }
 
   async register(userData: {
@@ -1560,7 +1629,7 @@ class ApiService {
     phone: string;
     pin: string;
     email?: string | null;
-  }): Promise<{ token: string; user: any }> {
+  }): Promise<{ token: string; user: AuthUser | null }> {
     // Appel réel à l'API Django pour l'inscription
     const regController = new AbortController();
     const regTimeoutId = setTimeout(() => regController.abort(), REQUEST_TIMEOUT_MS);
@@ -1584,23 +1653,24 @@ class ApiService {
     }
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.detail || 'Erreur lors de la création du compte');
+      const errorData: unknown = await response.json().catch(() => ({}));
+      throw new Error(responseDetail(errorData, 'Erreur lors de la création du compte'));
     }
 
-    const data = await response.json();
+    const data: unknown = await response.json();
+    if (!isRecord(data)) throw new Error('Réponse d’inscription invalide.');
     // Si l'endpoint retourne un token (nous l'ajoutons côté backend), le stocker
-    const token = data.token;
+    const token = typeof data.token === 'string' ? data.token : '';
     if (token) {
       this.setAuthToken(token);
     }
 
     // Récupérer les informations utilisateur
-    let user = null;
+    let user: AuthUser | null = null;
     try {
-      user = await this.request<any>('/me/');
-      try { localStorage.setItem('user', JSON.stringify(user)); } catch (e) { }
-    } catch (e) {
+      user = await this.request<AuthUser>('/me/');
+      try { localStorage.setItem('user', JSON.stringify(user)); } catch { /* Storage can be unavailable. */ }
+    } catch {
       // ignore
     }
 

@@ -29,6 +29,7 @@ import type {
   GuichetScanResult,
   GuichetSeatMap,
   GuichetTrip,
+  UnifiedTicket,
 } from '../../services/api';
 import GuichetPageShell from './GuichetPageShell';
 import { useGuichetPortal } from './GuichetLayout';
@@ -37,6 +38,11 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const money = (value: unknown) => `${Number(value || 0).toLocaleString('fr-FR')} FCFA`;
 const displayDate = (value?: string) => value ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00`)) : '—';
 const displayDateTime = (value?: string) => value ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—';
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+
+interface BarcodeResult { rawValue?: string }
+interface BarcodeDetectorInstance { detect(source: HTMLVideoElement): Promise<BarcodeResult[]> }
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorInstance;
 const fieldInput = 'h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm leading-6 text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 const filterInput = 'h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm leading-6 text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
@@ -136,8 +142,8 @@ export const GuichetSalePage: React.FC = () => {
       const data = await apiService.getGuichetVoyagesDisponibles(date);
       setTrips(data);
       setTripId((current) => data.some((trip) => String(trip.id) === current) ? current : data[0] ? String(data[0].id) : '');
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les voyages.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les voyages.'));
     } finally { setLoadingTrips(false); }
   }, [date]);
 
@@ -146,7 +152,7 @@ export const GuichetSalePage: React.FC = () => {
     if (!tripId) { setSeatMap(null); setSeat(null); return; }
     setLoadingSeats(true);
     setSeat(null);
-    apiService.getGuichetSieges(tripId).then(setSeatMap).catch((loadError: any) => setError(loadError?.message || 'Impossible de charger les sièges.')).finally(() => setLoadingSeats(false));
+    apiService.getGuichetSieges(tripId).then(setSeatMap).catch((loadError: unknown) => setError(errorMessage(loadError, 'Impossible de charger les sièges.'))).finally(() => setLoadingSeats(false));
   }, [tripId]);
 
   const selectedTrip = trips.find((trip) => String(trip.id) === tripId);
@@ -163,8 +169,8 @@ export const GuichetSalePage: React.FC = () => {
       setReceipt(created); setClientName(''); setClientPhone(''); setSeat(null);
       setSeatMap(await apiService.getGuichetSieges(tripId));
       await refreshDashboard();
-    } catch (saleError: any) {
-      setError(saleError?.message || 'Impossible de créer cette vente.');
+    } catch (saleError: unknown) {
+      setError(errorMessage(saleError, 'Impossible de créer cette vente.'));
     } finally { setSelling(false); }
   };
 
@@ -192,14 +198,14 @@ export const GuichetSalePage: React.FC = () => {
 export const GuichetTripsPage: React.FC = () => {
   const [date, setDate] = useState('');
   const [trips, setTrips] = useState<GuichetTrip[]>([]);
-  const [passengers, setPassengers] = useState<any[]>([]);
+  const [passengers, setPassengers] = useState<UnifiedTicket[]>([]);
   const [selectedTrip, setSelectedTrip] = useState<GuichetTrip | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => { setLoading(true); try { setTrips(await apiService.getGuichetVoyagesDisponibles(date)); setError(null); } catch (loadError: any) { setError(loadError?.message || 'Impossible de charger les voyages.'); } finally { setLoading(false); } }, [date]);
+  const load = useCallback(async () => { setLoading(true); try { setTrips(await apiService.getGuichetVoyagesDisponibles(date)); setError(null); } catch (loadError: unknown) { setError(errorMessage(loadError, 'Impossible de charger les voyages.')); } finally { setLoading(false); } }, [date]);
   useEffect(() => { void load(); }, [load]);
-  const showPassengers = async (trip: GuichetTrip) => { try { setSelectedTrip(trip); setPassengers(await apiService.passagersVoyage(String(trip.id))); } catch (loadError: any) { setError(loadError?.message || 'Impossible de charger les passagers.'); } };
+  const showPassengers = async (trip: GuichetTrip) => { try { setSelectedTrip(trip); setPassengers(await apiService.passagersVoyage(String(trip.id))); } catch (loadError: unknown) { setError(errorMessage(loadError, 'Impossible de charger les passagers.')); } };
 
   return <GuichetPageShell eyebrow="Exploitation" title="Voyages" description="Consultez les départs de la compagnie et la liste des passagers attendus."><ErrorMessage message={error} /><section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><label className="block max-w-xs"><span className="mb-2 block text-sm font-semibold text-slate-700">Date des départs (facultatif)</span><GuichetDateInput min={todayIso()} value={date} onChange={(event) => { setDate(event.target.value); setSelectedTrip(null); setPassengers([]); }} /></label><p className="mt-2 text-xs text-slate-500">Laissez vide pour afficher tous les prochains voyages actifs.</p></section><section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{loading && <div className="md:col-span-2 xl:col-span-3 py-12 text-center text-slate-500">Chargement…</div>}{!loading && trips.length === 0 && <div className="md:col-span-2 xl:col-span-3 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-slate-500">{date ? `Aucun voyage actif le ${displayDate(date)}.` : 'Aucun prochain voyage actif.'}</div>}{trips.map((trip) => <article key={trip.id} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><div className="flex items-start justify-between"><div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Bus className="h-5 w-5" /></div><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">Actif</span></div><h2 className="mt-4 text-lg font-semibold text-slate-900">{trip.trajet}</h2><div className="mt-3 space-y-2 text-sm text-slate-500"><p className="flex items-center gap-2"><Clock3 className="h-4 w-4" /> {displayDate(trip.date)} · {trip.heure_depart} — {trip.heure_arrivee}</p><p className="flex items-center gap-2"><Armchair className="h-4 w-4" /> {trip.places_libres}/{trip.places_total} places libres</p><p className="font-semibold text-slate-800">{money(trip.prix)}</p></div><button type="button" onClick={() => void showPassengers(trip)} className="mt-5 w-full rounded-2xl border border-blue-200 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Voir les passagers</button></article>)}</section>{selectedTrip && <section className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm"><div className="px-6 py-5"><h2 className="text-lg font-semibold text-slate-900">Passagers · {selectedTrip.trajet}</h2><p className="mt-1 text-sm text-slate-500">{passengers.length} voyageur(s) enregistré(s).</p></div><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Siège</th><th className="px-5 py-3">Passager</th><th className="px-5 py-3">Téléphone</th><th className="px-5 py-3">Canal</th><th className="px-5 py-3">Contrôle</th></tr></thead><tbody className="divide-y divide-slate-100">{passengers.length === 0 && <tr><td colSpan={5} className="px-5 py-10 text-center text-slate-500">Aucun passager.</td></tr>}{passengers.map((passenger, index) => <tr key={`${passenger.source}-${passenger.reference}-${index}`}><td className="px-5 py-4 font-bold text-blue-700">{passenger.numero_siege}</td><td className="px-5 py-4 font-semibold text-slate-900">{passenger.client_nom}</td><td className="px-5 py-4 text-slate-600">{passenger.client_telephone}</td><td className="px-5 py-4 capitalize text-slate-600">{passenger.source}</td><td className="px-5 py-4 text-slate-600">{passenger.statut_controle}</td></tr>)}</tbody></table></section>}</GuichetPageShell>;
 };
@@ -226,13 +232,13 @@ export const GuichetScannerPage: React.FC = () => {
     if (!value.trim() || processingRef.current) return;
     processingRef.current = true; setLoading(true); setError(null);
     try { const response = await apiService.scannerQrGuichet({ qr_code_data: value.trim() }); setResult(response); setRaw(value.trim()); await Promise.all([loadHistory(), refreshDashboard()]); }
-    catch (scanError: any) { setError(scanError?.message || 'Impossible de contrôler ce billet.'); }
+    catch (scanError: unknown) { setError(errorMessage(scanError, 'Impossible de contrôler ce billet.')); }
     finally { setLoading(false); processingRef.current = false; }
   }, [loadHistory, refreshDashboard]);
 
   const startCamera = async () => {
     setError(null); setResult(null);
-    const Detector = (window as any).BarcodeDetector;
+    const Detector = (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
     if (!Detector) { setError('La lecture QR par caméra n’est pas disponible dans ce navigateur. Utilisez le champ manuel.'); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
@@ -240,7 +246,7 @@ export const GuichetScannerPage: React.FC = () => {
       if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
       const detector = new Detector({ formats: ['qr_code'] });
       intervalRef.current = setInterval(async () => { if (!videoRef.current || processingRef.current) return; try { const codes = await detector.detect(videoRef.current); const value = codes?.[0]?.rawValue; if (value) { stopCamera(); await validate(value); } } catch { /* La frame suivante réessaiera. */ } }, 700);
-    } catch (cameraError: any) { stopCamera(); setError(cameraError?.message || 'Impossible d’ouvrir la caméra.'); }
+    } catch (cameraError: unknown) { stopCamera(); setError(errorMessage(cameraError, 'Impossible d’ouvrir la caméra.')); }
   };
 
   const resultTone = result?.resultat === 'valide' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : result?.resultat === 'deja_utilise' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-red-200 bg-red-50 text-red-800';
@@ -254,9 +260,10 @@ export const GuichetHistoryPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => { setLoading(true); setError(null); try { setHistoryData(await apiService.historiqueVentesGuichet(filters)); } catch (loadError: any) { setError(loadError?.message || 'Impossible de charger l’historique.'); } finally { setLoading(false); } }, [filters]);
-  useEffect(() => { void load(); }, []); // Chargement initial, les filtres suivants sont appliqués par le bouton.
-  const cancel = async (sale: GuichetSale) => { if (!window.confirm(`Annuler la vente ${sale.reference_vente} ? Le siège sera libéré.`)) return; try { await apiService.annulerVenteGuichet(sale.reference_vente); await Promise.all([load(), refreshDashboard()]); } catch (cancelError: any) { setError(cancelError?.message || 'Impossible d’annuler cette vente.'); } };
+  const load = useCallback(async () => { setLoading(true); setError(null); try { setHistoryData(await apiService.historiqueVentesGuichet(filters)); } catch (loadError: unknown) { setError(errorMessage(loadError, 'Impossible de charger l’historique.')); } finally { setLoading(false); } }, [filters]);
+  const initialLoadDone = useRef(false);
+  useEffect(() => { if (!initialLoadDone.current) { initialLoadDone.current = true; void load(); } }, [load]);
+  const cancel = async (sale: GuichetSale) => { if (!window.confirm(`Annuler la vente ${sale.reference_vente} ? Le siège sera libéré.`)) return; try { await apiService.annulerVenteGuichet(sale.reference_vente); await Promise.all([load(), refreshDashboard()]); } catch (cancelError: unknown) { setError(errorMessage(cancelError, 'Impossible d’annuler cette vente.')); } };
 
   return <GuichetPageShell eyebrow="Caisse" title="Historique des ventes" description="Recherchez vos opérations, contrôlez les montants encaissés et annulez les billets encore éligibles."><ErrorMessage message={error} /><section className="grid gap-4 md:grid-cols-3"><MetricCard icon={<Ticket className="h-5 w-5" />} label="Ventes" value={historyData.total_billets} note={`${historyData.total_valides} valide(s)`} tone="blue" /><MetricCard icon={<WalletCards className="h-5 w-5" />} label="Montant encaissé" value={money(historyData.total_montant)} note="Hors ventes annulées" tone="emerald" /><MetricCard icon={<XCircle className="h-5 w-5" />} label="Annulations" value={historyData.total_annules} note="Sur la période" tone="amber" /></section><form onSubmit={(event) => { event.preventDefault(); void load(); }} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5"><FilterField label="Du"><GuichetDateInput compact value={filters.date_debut} onChange={(event) => setFilters((current) => ({ ...current, date_debut: event.target.value }))} /></FilterField><FilterField label="Au"><GuichetDateInput compact value={filters.date_fin} onChange={(event) => setFilters((current) => ({ ...current, date_fin: event.target.value }))} /></FilterField><FilterField label="Statut"><GuichetSelect compact value={filters.statut} onChange={(event) => setFilters((current) => ({ ...current, statut: event.target.value }))}><option value="">Tous</option><option value="valide">Valide</option><option value="utilise">Utilisé</option><option value="annule">Annulé</option></GuichetSelect></FilterField><FilterField label="Paiement"><GuichetSelect compact value={filters.mode_paiement} onChange={(event) => setFilters((current) => ({ ...current, mode_paiement: event.target.value }))}><option value="">Tous</option><option value="cash">Espèces</option><option value="flooz">Flooz</option><option value="tmoney">T-Money</option></GuichetSelect></FilterField><FilterField label="Recherche"><div className="flex gap-2"><input value={filters.q} onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))} placeholder="Référence ou client" className={`${filterInput} min-w-0`} /><button type="submit" className="rounded-xl bg-blue-600 p-3 text-white hover:bg-blue-700" aria-label="Rechercher">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}</button></div></FilterField></div></form><section className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm"><SalesTable sales={historyData.ventes} empty="Aucune vente pour ces filtres." onCancel={cancel} /></section></GuichetPageShell>;
 };

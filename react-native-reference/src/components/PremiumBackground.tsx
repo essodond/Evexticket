@@ -10,6 +10,3 @@ export default function PremiumBackground() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-});

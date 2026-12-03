@@ -58,7 +58,7 @@ function MainTabs() {
           marginTop: 0,
         },
         tabBarIcon: ({ color }) => {
-          let iconName: any;
+          let iconName: React.ComponentProps<typeof Ionicons>['name'] = 'home-outline';
           if (route.name === 'Home') {
             iconName = 'home-outline';
           } else if (route.name === 'Companies') {
@@ -75,11 +75,11 @@ function MainTabs() {
       })}
     >
       {/* Tes écrans restent les mêmes */}
-      <Tab.Screen name="Home" component={HomeConnectedScreen as React.ComponentType<any>} options={{ tabBarLabel: 'Accueil' }} />
-      <Tab.Screen name="Companies" component={CompaniesScreen as React.ComponentType<any>} options={{ tabBarLabel: 'Compagnies' }} />
-      <Tab.Screen name="MyTickets" component={MyTicketsScreen as React.ComponentType<any>} options={{ tabBarLabel: 'Tickets' }} />
-      <Tab.Screen name="Notifications" component={NotificationsScreen as React.ComponentType<any>} options={{ tabBarLabel: 'Alertes' }} />
-      <Tab.Screen name="Profile" component={ProfileScreen as React.ComponentType<any>} options={{ tabBarLabel: 'Profil' }} />
+      <Tab.Screen name="Home" component={HomeConnectedScreen} options={{ tabBarLabel: 'Accueil' }} />
+      <Tab.Screen name="Companies" component={CompaniesScreen} options={{ tabBarLabel: 'Compagnies' }} />
+      <Tab.Screen name="MyTickets" component={MyTicketsScreen} options={{ tabBarLabel: 'Tickets' }} />
+      <Tab.Screen name="Notifications" component={NotificationsScreen} options={{ tabBarLabel: 'Alertes' }} />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarLabel: 'Profil' }} />
     </Tab.Navigator>
   );
 }

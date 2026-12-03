@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 
 class Transaction(models.Model):
@@ -74,5 +75,34 @@ class WebhookEvent(models.Model):
             models.UniqueConstraint(
                 fields=['provider', 'event_id'],
                 name='unique_webhook_event_per_provider',
+            ),
+        ]
+
+
+class OutboxEvent(models.Model):
+    STATUS_PENDING = 'pending'
+    STATUS_PUBLISHED = 'published'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'En attente'),
+        (STATUS_PUBLISHED, 'Publié'),
+        (STATUS_FAILED, 'Échec'),
+    ]
+
+    event_key = models.CharField(max_length=160, unique=True)
+    topic = models.CharField(max_length=80)
+    payload = models.JSONField(default=dict)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    available_at = models.DateTimeField(default=timezone.now)
+    last_error = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['status', 'available_at'],
+                name='payments_outbox_ready_idx',
             ),
         ]

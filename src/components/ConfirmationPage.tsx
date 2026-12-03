@@ -3,25 +3,20 @@ import React, { useRef } from 'react';
 // Page affichée après un paiement réussi. `paymentData` contient les infos
 // transactionnelles (transactionId, seat, etc.). Dans une vraie app, ce composant
 // peut demander au backend le billet final ou le PDF à télécharger.
-import { Check, Download, Share, Calendar, MapPin, Clock, User, CreditCard } from 'lucide-react';
+import { Check, Download, Share, MapPin, User, CreditCard, TicketX } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import type { PaymentData } from '../types';
 
 interface ConfirmationPageProps {
-  paymentData: any;
+  paymentData: PaymentData;
   onNewBooking: () => void;
 }
 
 const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ paymentData, onNewBooking }) => {
   // Generate QR Code content
-  const qrCodeData = JSON.stringify({
-    type: 'TogoBusTicket',
-    transactionId: paymentData?.transactionId,
-    bookingId: paymentData?.booking?.id || null,
-    seat: paymentData?.selectedSeat,
-    tripId: paymentData?.trip?.id || null,
-  });
+  const qrCodeData = paymentData.qrPayload ? JSON.stringify(paymentData.qrPayload) : null;
 
   // Normalisation des champs pour un affichage robuste
   const trip = paymentData?.trip || {};
@@ -34,21 +29,19 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ paymentData, onNewB
       const [h, m] = timeStr.split(':');
       return `${h}:${m}`;
     }
-    try {
-      const d = new Date(timeStr);
-      if (!isNaN(d.getTime())) {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      }
-    } catch {}
+    const d = new Date(timeStr);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
     return String(timeStr);
   };
 
   const displayDeparture = trip.departure_city_name || trip.departure || searchData?.departure || trip.origin || '-';
   const displayArrival = trip.arrival_city_name || trip.arrival || searchData?.arrival || trip.destination || '-';
-  const displayCompany = trip.company_name || trip.companyName || (trip.company !== undefined ? String(trip.company) : '-');
+  const displayCompany = trip.company_name || (trip.company !== undefined ? String(trip.company) : '-');
   const displayDateStr = searchData?.date || searchData?.travel_date || trip.date;
   const displayDate = displayDateStr ? new Date(displayDateStr).toLocaleDateString('fr-FR') : '-';
-  const displayDepartureTime = formatTime(trip.departure_time || trip.departureTime);
+  const displayDepartureTime = formatTime(trip.departure_time);
   const priceNum = typeof trip.price === 'number' ? trip.price : parseFloat(String(trip.price));
 
   const ticketRef = useRef<HTMLDivElement | null>(null);
@@ -206,10 +199,15 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ paymentData, onNewB
                   {/* QR Code */}
                     <div className="text-center">
                       <div className="mx-auto mb-2">
-                        <QRCodeCanvas value={qrCodeData} size={128} level="H" includeMargin={true} />
+                        {qrCodeData ? (
+                          <QRCodeCanvas value={qrCodeData} size={128} level="H" includeMargin={true} />
+                        ) : (
+                          <div className="flex flex-col items-center gap-2 text-red-700">
+                            <TicketX className="h-10 w-10" />
+                            <span className="text-xs font-semibold">QR indisponible</span>
+                          </div>
+                        )}
                       </div>
--                      <p className="text-xs text-gray-500 font-mono break-all">{qrCodeData}</p>
-+                      {/* Texte JSON du QR supprimé pour un rendu propre */}
                     </div>
                 </div>
                 <p className="text-sm text-gray-600 text-center max-w-48">

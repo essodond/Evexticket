@@ -54,7 +54,8 @@ railway login
 DEBUG=False
 SECRET_KEY=VOTRE-CLÉ-SECRÈTE-ICI
 ALLOWED_HOSTS=your-app.railway.app,yourdomain.com
-CORS_ALLOW_ALL=True
+CORS_ALLOW_ALL=False
+CORS_ALLOWED_ORIGINS=https://evex-tg.com,https://www.evex-tg.com
 CORS_EXTRA_ORIGINS=http://localhost:5173,https://yourdomain.com
 QOSPAY_CALLBACK_URL=https://your-app.railway.app/api/payments/webhook/
 ```
@@ -63,7 +64,7 @@ QOSPAY_CALLBACK_URL=https://your-app.railway.app/api/payments/webhook/
 1. Railway détecte automatiquement le **Procfile**
 2. Il va :
    - Installer les dépendances de `requirements.txt`
-   - Lancer la commande **release** (migrations + superuser)
+   - Lancer la commande **release** (migrations uniquement)
    - Lancer la commande **web** (gunicorn)
 3. Attends 2-3 minutes
 
@@ -74,7 +75,6 @@ QOSPAY_CALLBACK_URL=https://your-app.railway.app/api/payments/webhook/
 4. Tu dois voir:
    ```
    === RUNNING MIGRATIONS AT STARTUP ===
-   === CREATING SUPERUSER ===
    === STARTING GUNICORN ===
    ```
 

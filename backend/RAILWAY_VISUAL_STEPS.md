@@ -51,7 +51,8 @@ Ajoute ces 5 variables:
 | `DEBUG` | `False` |
 | `SECRET_KEY` | *[Génère avec python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"]* |
 | `ALLOWED_HOSTS` | `your-app.railway.app` |
-| `CORS_ALLOW_ALL` | `True` |
+| `CORS_ALLOW_ALL` | `False` |
+| `CORS_ALLOWED_ORIGINS` | `https://evex-tg.com,https://www.evex-tg.com` |
 | `CORS_EXTRA_ORIGINS` | `http://localhost:5173,https://yourdomain.com` |
 
 **Après chaque variable ajoutée**, appuie sur Enter
@@ -69,13 +70,11 @@ ou attends que ça se fasse automatiquement
 - ✅ Build du Docker
 - ✅ Installation des dépendances (pip)
 - ✅ Migration BD (manage.py migrate)
-- ✅ Création du superuser
 - ✅ Démarrage de Gunicorn
 
 **Logs attendus:**
 ```
 === RUNNING MIGRATIONS AT STARTUP ===
-=== CREATING SUPERUSER ===
 === STARTING GUNICORN ===
 ```
 

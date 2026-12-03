@@ -82,7 +82,7 @@ const AdminCharts: React.FC<AdminChartsProps> = ({ className = '', stats = null,
   })) ?? (companies.length
     ? companies.slice(0, 6).map((c, idx) => ({
         name: c.name,
-        trips: trips.filter(t => String((t as any).companyId ?? (t as any).company) === String(c.id)).length,
+        trips: trips.filter((trip) => String(trip.company) === String(c.id)).length,
         revenue: 0,
         color: ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4'][idx % 6],
       }))

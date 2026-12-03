@@ -23,10 +23,12 @@ import { findDepartureStation } from '../utils/station';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TripDetails'>;
 
-const InfoCard = ({ icon, label, value }: { icon: string; label: string; value: string }) => (
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const InfoCard = ({ icon, label, value }: { icon: IoniconName; label: string; value: string }) => (
   <View style={styles.infoCard}>
     <View style={styles.infoIcon}>
-      <Ionicons name={icon as any} size={24} color={COLORS.primary} />
+      <Ionicons name={icon} size={24} color={COLORS.primary} />
     </View>
     <View style={styles.infoContent}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -105,26 +107,6 @@ export default function TripDetailsScreen({ navigation, route }: Props) {
     );
   }
 
-  // Toujours privilégier les libellés fournis (company_name, *_city_name)
-  const resolveCompanyName = (company: any, fallbackName?: string) => {
-    if (fallbackName && typeof fallbackName === 'string' && fallbackName.trim().length > 0) {
-      return fallbackName;
-    }
-    if (company?.name) return company.name;
-    if (typeof company === 'string') return company;
-    // Si c'est un id numérique et qu'on n'a pas de nom, afficher générique
-    return 'Compagnie';
-  };
-
-  const resolveCityName = (city: any, cityName?: string) => {
-    if (cityName && typeof cityName === 'string' && cityName.trim().length > 0) {
-      return cityName;
-    }
-    if (city?.name) return city.name;
-    if (typeof city === 'string') return city;
-    return 'Ville';
-  };
-
   const safeDuration = (start?: string, end?: string) => {
     if (trip?.trip_info?.duration && typeof trip.trip_info.duration === 'number') {
       const totalMinutes = trip.trip_info.duration;
@@ -140,17 +122,14 @@ export default function TripDetailsScreen({ navigation, route }: Props) {
     }
   };
 
-  const companyName = resolveCompanyName((trip as any).company, (trip as any).company_name);
-  const dateLabel = (trip as any).departure_date || (trip as any).date || '';
-  const fromCity = resolveCityName((trip as any).departure_city, (trip as any).departure_city_name);
-  const toCity = resolveCityName((trip as any).arrival_city, (trip as any).arrival_city_name);
-  const departureTime = (trip as any).departure_time || (trip as any).departure || '';
-  const arrivalTime = (trip as any).arrival_time || (trip as any).arrival || '';
+  const dateLabel = trip.date || '';
+  const departureTime = trip.trip_info.departure_time || '';
+  const arrivalTime = trip.trip_info.arrival_time || '';
   const departureTimeLabel = formatTime(departureTime);
   const arrivalTimeLabel = formatTime(arrivalTime);
-  const seatsLeft = (trip as any).seats_left ?? (trip as any).seatsLeft ?? '';
+  const seatsLeft = trip.available_seats;
   const departureStation = findDepartureStation(trip);
-  const rawCompanyId = (trip as any).trip_info?.company;
+  const rawCompanyId = trip.trip_info.company;
   const companyId = rawCompanyId == null ? null : String(rawCompanyId);
   const canOpenCompany = Boolean(companyId);
 
@@ -294,8 +273,8 @@ export default function TripDetailsScreen({ navigation, route }: Props) {
           {(() => {
             const getMinutesUntilDeparture = () => {
               try {
-                const dateStr = (trip as any).departure_date || (trip as any).date || (trip as any).trip_info?.departure_date || (trip as any).trip_info?.date || '';
-                const timeStr = (trip as any).departure_time || (trip as any).trip_info?.departure_time || (trip as any).trip_info?.departure || '';
+                const dateStr = trip.date || '';
+                const timeStr = trip.trip_info.departure_time || '';
                 if (!dateStr || !timeStr) return Infinity;
                 const parts = dateStr.split('-').map((p: string) => parseInt(p, 10));
                 const [year, month, day] = parts;

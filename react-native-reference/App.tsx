@@ -35,7 +35,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
         <AuthProvider>
           <NavigationContainer>
-            <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+            <StatusBar barStyle="dark-content" />
             <AppNavigator />
           </NavigationContainer>
         </AuthProvider>

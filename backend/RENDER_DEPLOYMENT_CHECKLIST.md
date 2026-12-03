@@ -54,15 +54,13 @@ bash backend/check_render_ready.sh
 - [ ] `DATABASE_URL` = [Colle l'URL de PostgreSQL]
 - [ ] `SECRET_KEY` = [Clique "Generate"]
 - [ ] `DEBUG` = `False`
-- [ ] `CORS_ALLOW_ALL` = `True`
+- [ ] `CORS_ALLOW_ALL` = `False`
+- [ ] `CORS_ALLOWED_ORIGINS` = [Origines HTTPS exactes du web]
 - [ ] `ALLOWED_HOSTS` = `evexticket-api.onrender.com,yourdomain.com`
-- [ ] `DJANGO_SUPERUSER_USERNAME` = `admin`
-- [ ] `DJANGO_SUPERUSER_PASSWORD` = [Ton mot de passe fort]
-- [ ] `DJANGO_SUPERUSER_EMAIL` = `admin@evexticket.com`
 - [ ] `QOSPAY_BASE_URL` = `https://api.qosic.net`
 - [ ] `QOSPAY_CLIENT_ID` = `USR01`
 - [ ] `QOSPAY_USERNAME` = `USR01`
-- [ ] `QOSPAY_PASSWORD` = `YG739G5XFVPYYV4ADJVW`
+- [ ] `QOSPAY_PASSWORD` = [Secret fourni par QosPay dans le coffre de préproduction/production]
 - [ ] `QOSPAY_CALLBACK_URL` = `https://evexticket-api.onrender.com/api/payments/webhook/`
 
 ### Lancer le déploiement

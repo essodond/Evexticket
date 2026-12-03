@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import apiService from '../services/api';
+import apiService, { GuichetSaleReceipt, GuichetTrip } from '../services/api';
 
-interface Props { open: boolean; onClose: () => void; onCreated?: (data: any) => void }
+interface Props { open: boolean; onClose: () => void; onCreated?: (data: GuichetSaleReceipt) => void }
 
 const GuichetSellModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
-  const [voyages, setVoyages] = useState<any[]>([]);
+  const [voyages, setVoyages] = useState<GuichetTrip[]>([]);
   const [voyageId, setVoyageId] = useState<string | null>(null);
   const [siege, setSiege] = useState<string>('1');
   const [clientNom, setClientNom] = useState('');
@@ -35,8 +35,8 @@ const GuichetSellModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
       const resp = await apiService.creerVenteGuichet(payload);
       onCreated?.(resp);
       onClose();
-    } catch (err: any) {
-      setError(err?.message || 'Erreur');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erreur');
     } finally { setLoading(false); }
   };
 
@@ -49,7 +49,7 @@ const GuichetSellModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
           <div>
             <label className="text-sm">Voyage</label>
             <select className="w-full border rounded px-3 py-2" value={voyageId || ''} onChange={e => setVoyageId(e.target.value)}>
-              {voyages.map(v => <option key={v.id} value={v.id}>{v.trajet || v.trip?.departure_city_display + ' → ' + v.trip?.arrival_city_display} — {v.date}</option>)}
+              {voyages.map(v => <option key={v.id} value={String(v.id)}>{v.trajet} — {v.date}</option>)}
             </select>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -59,7 +59,7 @@ const GuichetSellModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
             </div>
             <div>
               <label className="text-sm">Mode paiement</label>
-              <select className="w-full border rounded px-3 py-2" value={mode} onChange={e=>setMode(e.target.value as any)}>
+              <select className="w-full border rounded px-3 py-2" value={mode} onChange={e=>setMode(e.target.value as 'cash' | 'flooz' | 'tmoney')}>
                 <option value="cash">Cash</option>
                 <option value="flooz">Flooz</option>
                 <option value="tmoney">T-Money</option>

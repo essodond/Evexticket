@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import apiService from '../services/api';
+import apiService, { AuthUser } from '../services/api';
 
-type User = any;
+type User = AuthUser;
 export type AuthPortal = 'client' | 'company' | 'guichet' | 'admin';
 
 interface AuthContextValue {
@@ -11,7 +11,7 @@ interface AuthContextValue {
   /** True when the backend is taking unusually long to respond (Render.com cold start). */
   serverStarting: boolean;
   login: (identifier: string, secret: string, portal?: AuthPortal) => Promise<User>;
-  register: (payload: any) => Promise<User>;
+  register: (payload: Parameters<typeof apiService.register>[0]) => Promise<User>;
   logout: () => void;
 }
 
@@ -44,11 +44,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const me = await apiService.getMe();
             if (!mounted) return;
             setUser(me);
-            try { sessionStorage.setItem('user', JSON.stringify(me)); } catch (e) {}
+            try { sessionStorage.setItem('user', JSON.stringify(me)); } catch { /* Storage can be unavailable. */ }
           } catch {
             // Token invalid, expired, or server timed out — force clean logout
             apiService.setAuthToken(null);
-            try { sessionStorage.removeItem('authToken'); sessionStorage.removeItem('user'); } catch (e) {}
+            try { sessionStorage.removeItem('authToken'); sessionStorage.removeItem('user'); } catch { /* Storage can be unavailable. */ }
           }
         }
       } finally {
@@ -81,31 +81,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (resp.token) {
       apiService.setAuthToken(resp.token);
       // Use sessionStorage instead of localStorage for security (cleared on browser close)
-      try { sessionStorage.setItem('authToken', resp.token); } catch (e) {}
+      try { sessionStorage.setItem('authToken', resp.token); } catch { /* Storage can be unavailable. */ }
     }
     const me = resp.user || await apiService.getMe();
     setUser(me);
-    try { sessionStorage.setItem('user', JSON.stringify(me)); } catch (e) {}
+    try { sessionStorage.setItem('user', JSON.stringify(me)); } catch { /* Storage can be unavailable. */ }
     return me;
   };
 
-  const register = async (payload: any) => {
+  const register = async (payload: Parameters<typeof apiService.register>[0]) => {
     const resp = await apiService.register(payload);
     if (resp.token) {
       apiService.setAuthToken(resp.token);
       // Use sessionStorage instead of localStorage for security
-      try { sessionStorage.setItem('authToken', resp.token); } catch (e) {}
+      try { sessionStorage.setItem('authToken', resp.token); } catch { /* Storage can be unavailable. */ }
     }
     const me = resp.user || await apiService.getMe();
     setUser(me);
-    try { sessionStorage.setItem('user', JSON.stringify(me)); } catch (e) {}
+    try { sessionStorage.setItem('user', JSON.stringify(me)); } catch { /* Storage can be unavailable. */ }
     return me;
   };
 
   const logout = () => {
     apiService.setAuthToken(null);
     setUser(null);
-    try { sessionStorage.removeItem('authToken'); sessionStorage.removeItem('user'); } catch (e) {}
+    try { sessionStorage.removeItem('authToken'); sessionStorage.removeItem('user'); } catch { /* Storage can be unavailable. */ }
   };
 
   return (

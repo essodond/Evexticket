@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -18,7 +17,8 @@ import ScreenHeader from '../components/ScreenHeader';
 import { COLORS } from '../constants/colors';
 import { useAuth } from '../contexts/AuthContext';
 import { getMyBookings } from '../services/api';
-import { ApiId, RootStackParamList } from '../types';
+import type { MobileBooking } from '../services/api';
+import { ApiId, MainTabScreenProps, Trip } from '../types';
 import { formatCurrency } from '../utils/mockData';
 import { subscribeToTicketChanges } from '../utils/ticketEvents';
 
@@ -39,10 +39,11 @@ interface TicketItem {
   scheduled_trip?: ApiId | null;
   origin_stop?: ApiId | null;
   destination_stop?: ApiId | null;
-  trip_info?: any;
+  trip_info?: Partial<Trip['trip_info']>;
+  qr_payload?: Record<string, string | number> | null;
 }
 
-type Props = NativeStackScreenProps<RootStackParamList, 'MainTabs'>;
+type Props = MainTabScreenProps<'MyTickets'>;
 
 export default function MyTicketsScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
@@ -96,8 +97,9 @@ export default function MyTicketsScreen({ navigation }: Props) {
       if (!Array.isArray(bookings)) throw new Error('Réponse de billets invalide.');
       if (!mountedRef.current || activeUserIdRef.current !== requestedUserId) return;
 
-      const transformedTickets = bookings.map((booking: any) => {
-        const tripDetails = booking.trip_details || booking.trip_info || {};
+      const transformedTickets = bookings.map((booking: MobileBooking) => {
+        const tripDetails: Partial<Trip['trip_info']> & { company_logo_url?: string } =
+          booking.trip_details || booking.trip_info || {};
         return {
           id: booking.id,
           reference: booking.reference || booking.ticket_reference || `EVEX-${String(booking.id).padStart(6, '0')}`,
@@ -305,7 +307,7 @@ export default function MyTicketsScreen({ navigation }: Props) {
                     <View style={styles.actionsRow}>
                       <TouchableOpacity
                         style={styles.mainActionButton}
-                        onPress={() => navigation.navigate('Ticket' as any, { trip: ticket })}
+                        onPress={() => navigation.navigate('Ticket', { trip: ticket as unknown as Trip })}
                       >
                         <Ionicons name="ticket-outline" size={20} color={COLORS.white} />
                         <Text style={[styles.mainActionText, { marginLeft: 10 }]}>Voir le billet</Text>

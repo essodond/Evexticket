@@ -56,8 +56,8 @@ const HomePage: React.FC<HomePageProps> = ({ onSearch, onListAllTrips }) => {
       setSearching(true);
       try {
         await onSearch({ departure, arrival, date });
-      } catch (err: any) {
-        setSearchError(err?.message || 'Erreur lors de la recherche. Veuillez réessayer.');
+      } catch (err: unknown) {
+        setSearchError(err instanceof Error ? err.message : 'Erreur lors de la recherche. Veuillez réessayer.');
       } finally {
         setSearching(false);
       }

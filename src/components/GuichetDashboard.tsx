@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import apiService from '../services/api';
+import apiService, { GuichetDashboardData, GuichetTrip } from '../services/api';
 import StatCard from './widgets/StatCard';
 import { Bus, LogOut, QrCode } from 'lucide-react';
 import GuichetSellModal from './GuichetSellModal';
@@ -10,8 +10,8 @@ import { useNavigate } from 'react-router-dom';
 const GuichetDashboard: React.FC = () => {
   const auth = useAuth();
   const navigate = useNavigate();
-  const [stats, setStats] = useState<any>(null);
-  const [voyages, setVoyages] = useState<any[]>([]);
+  const [stats, setStats] = useState<GuichetDashboardData | null>(null);
+  const [voyages, setVoyages] = useState<GuichetTrip[]>([]);
   const [loading, setLoading] = useState(true);
   const [sellOpen, setSellOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -70,18 +70,18 @@ const GuichetDashboard: React.FC = () => {
           <div className="space-y-3">
             {loading && <div className="p-6 text-center text-gray-400">Chargement...</div>}
             {!loading && voyages.length === 0 && <div className="p-6 text-gray-500">Aucun voyage pour aujourd'hui</div>}
-            {voyages.map((v:any) => (
+            {voyages.map((v) => (
               <div key={v.id} className="flex items-center justify-between p-3 border rounded-lg">
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600"><Bus/></div>
                   <div>
-                    <div className="font-semibold">{v.trajet || v.trip?.departure_city_display + ' → ' + v.trip?.arrival_city_display}</div>
-                    <div className="text-sm text-gray-500">{v.trip?.departure_time || v.heure_depart} • {v.trip?.company_name || v.compagnie}</div>
+                    <div className="font-semibold">{v.trajet}</div>
+                    <div className="text-sm text-gray-500">{v.heure_depart}</div>
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-sm font-medium">{v.places_libres ?? v.available_seats ?? v.trip?.available_seats}/{v.places_total ?? v.trip?.capacity}</div>
-                  <div className="text-xs text-gray-400">{v.statut ?? (v.is_active ? 'Embarquement' : 'Terminé')}</div>
+                  <div className="text-sm font-medium">{v.places_libres}/{v.places_total}</div>
+                  <div className="text-xs text-gray-400">{v.statut}</div>
                 </div>
               </div>
             ))}

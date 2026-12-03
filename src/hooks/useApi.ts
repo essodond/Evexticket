@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiService, City, Company, Trip, Booking, CreateBookingPayload, DashboardStats, CompanyStats, ScheduledTrip, ApiId } from '../services/api';
+import { apiService, City, Company, Trip, Booking, CreateBookingPayload, DashboardStats, CompanyStats, ApiId } from '../services/api';
 
 // Shared module-level cache to prevent repeated network calls across multiple hook instances
 // TTL: 5 minutes — cache is invalidated after this period to avoid stale city data

@@ -1,33 +1,32 @@
-const appConfig = require('./app.json');
+module.exports = ({ config }) => {
+  const rawApiBaseUrl =
+    process.env.EXPO_PUBLIC_API_BASE_URL ||
+    config.extra?.EXPO_PUBLIC_API_BASE_URL ||
+    'https://api.evex-tg.com/api/v1';
+  const cleanApiBaseUrl = rawApiBaseUrl.replace(/\/$/, '');
+  const apiBaseUrl = /\/api(?:\/v\d+)?$/.test(cleanApiBaseUrl)
+    ? cleanApiBaseUrl
+    : `${cleanApiBaseUrl}/api/v1`;
+  const mobilePaymentsEnabled =
+    process.env.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ||
+    config.extra?.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ||
+    'false';
+  const googleMapsAndroidApiKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY;
 
-const apiBaseUrl =
-  process.env.EXPO_PUBLIC_API_BASE_URL ||
-  appConfig.expo.extra?.EXPO_PUBLIC_API_BASE_URL ||
-  'https://api.evex-tg.com/api';
-
-const mobilePaymentsEnabled =
-  process.env.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ||
-  appConfig.expo.extra?.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ||
-  'false';
-
-const googleMapsAndroidApiKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY;
-
-module.exports = {
-  ...appConfig,
-  expo: {
-    ...appConfig.expo,
-    plugins: [...(appConfig.expo.plugins || []), 'expo-secure-store'],
+  return {
+    ...config,
+    plugins: [...(config.plugins || []), 'expo-secure-store'],
     extra: {
-      ...appConfig.expo.extra,
+      ...config.extra,
       EXPO_PUBLIC_API_BASE_URL: apiBaseUrl,
       EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED: mobilePaymentsEnabled,
     },
     android: {
-      ...appConfig.expo.android,
+      ...config.android,
       ...(googleMapsAndroidApiKey
         ? {
             config: {
-              ...appConfig.expo.android?.config,
+              ...config.android?.config,
               googleMaps: {
                 apiKey: googleMapsAndroidApiKey,
               },
@@ -35,5 +34,5 @@ module.exports = {
           }
         : {}),
     },
-  },
+  };
 };

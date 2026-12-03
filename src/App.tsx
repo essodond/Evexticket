@@ -87,19 +87,20 @@ function App() {
       let depName = normalized.departure_city;
       let arrName = normalized.arrival_city;
       // if numeric ids provided, resolve to names via API cache
-      const isNumeric = (v: any) => (typeof v === 'number') || (typeof v === 'string' && /^\d+$/.test(v));
+      const isNumeric = (value: unknown) =>
+        typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value));
       if (isNumeric(depName) || isNumeric(arrName)) {
         try {
           const cities = await apiService.getCities();
           if (isNumeric(depName)) {
-            const found = cities.find((c:any) => String(c.id) === String(depName));
+            const found = cities.find((city) => String(city.id) === String(depName));
             if (found) depName = found.name;
           }
           if (isNumeric(arrName)) {
-            const found2 = cities.find((c:any) => String(c.id) === String(arrName));
+            const found2 = cities.find((city) => String(city.id) === String(arrName));
             if (found2) arrName = found2.name;
           }
-        } catch (e) {
+        } catch {
           // ignore and send original values
         }
       }
@@ -170,7 +171,7 @@ function App() {
         writeLocalStorage('allTripsDate', selectedDateIso);
         removeLocalStorage('searchData');
         writeLocalStorage('currentView', 'results');
-      } catch (e) {
+      } catch {
         // ignore storage errors
       }
       navigate('/results');
@@ -270,38 +271,6 @@ function App() {
     navigate(destination);
   };
 
-  // Quick navigation for demonstration
-  const showDashboardControls = () => (
-    <div className="fixed bottom-4 right-4 flex flex-col space-y-2 z-50">
-      <button
-        onClick={() => navigate('/')}
-        className="px-4 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 transition-colors text-sm"
-      >
-        Accueil Voyageur
-      </button>
-      <button
-        onClick={() => navigate('/company')}
-        className="px-4 py-2 bg-green-600 text-white rounded-lg shadow-lg hover:bg-green-700 transition-colors text-sm"
-      >
-        Dashboard Compagnie
-      </button>
-      <button
-        onClick={() => navigate('/admin')}
-        className="px-4 py-2 bg-red-600 text-white rounded-lg shadow-lg hover:bg-red-700 transition-colors text-sm"
-      >
-        Dashboard Admin
-      </button>
-      {isAuthenticated && (
-        <button
-          onClick={handleLogout}
-          className="px-4 py-2 bg-gray-600 text-white rounded-lg shadow-lg hover:bg-gray-700 transition-colors text-sm"
-        >
-          Déconnexion
-        </button>
-      )}
-    </div>
-  );
-
   return (
       <div className="App">
         <Navbar />
@@ -339,7 +308,7 @@ function App() {
             <ProtectedRoute allowed={['user', 'company', 'admin']}>
               <ResultsPage
                 searchData={searchData}
-                searchResults={searchResults as any}
+                searchResults={searchResults}
                 allTripsDate={allTripsDate}
                 onBack={() => navigate('/home')}
                 onSelectTrip={handleTripSelect}

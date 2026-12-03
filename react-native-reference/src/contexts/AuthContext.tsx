@@ -57,11 +57,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser(freshUser);
             await AsyncStorage.setItem('user', JSON.stringify(freshUser));
             console.log('✅ Session restaurée pour:', freshUser.first_name);
-          } catch (err) {
-            // Token invalide/expiré → on essaie quand même avec les données locales
-            // (utile si le serveur est temporairement injoignable)
-            console.warn('⚠️ Impossible de valider le token, utilisation du cache local');
-            setUser(JSON.parse(storedUser));
+          } catch (error) {
+            if (error instanceof api.ApiError && [401, 403].includes(error.status)) {
+              await Promise.all([removeToken(), AsyncStorage.removeItem('user')]);
+              setUser(null);
+              console.warn('Session expirée, veuillez vous reconnecter.');
+            } else {
+              // Une panne réseau temporaire ne doit pas déconnecter l'utilisateur.
+              console.warn('Impossible de joindre le serveur, utilisation du cache local.');
+              setUser(JSON.parse(storedUser));
+            }
           }
         } else {
           // Pas de token → pas connecté
@@ -120,7 +125,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const register = async (userData: any) => {
+  const register = async (userData: api.RegisterData) => {
     try {
       setIsLoading(true);
       // Expecting: { first_name, last_name, phone, pin, email? }
@@ -128,7 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         first_name: userData.first_name,
         last_name: userData.last_name,
         phone: userData.phone,
-        pin: userData.pin || userData.password || '',
+        pin: userData.pin,
         email: userData.email || null,
       };
 

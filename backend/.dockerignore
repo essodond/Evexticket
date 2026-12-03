@@ -1,0 +1,16 @@
+.env
+.env.*
+.git
+.gitignore
+db.sqlite3
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+htmlcov
+dist
+node_modules
+*.pptx
+*.inspect.ndjson
+.codex_build_*

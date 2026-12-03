@@ -22,6 +22,11 @@ from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, User
 from django.contrib.auth.models import User
 from rest_framework.permissions import AllowAny
 from rest_framework.authtoken.models import Token
+from togotrans_api.authentication import (
+    get_or_create_active_token,
+    rotate_token,
+    token_expires_at,
+)
 from django.contrib.auth import authenticate
 from .models import ScheduledTrip
 from .serializers import ScheduledTripSerializer
@@ -240,21 +245,17 @@ class EmailAuthToken(APIView):
                     {'detail': 'Ce compte compagnie est désactivé.'},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-            token, created = Token.objects.get_or_create(user=user)
-            user_serializer = UserSerializer(user)
-            return Response({
-                'token': token.key,
-                'user': user_serializer.data
-            })
+            return build_auth_response(user)
         else:
             return Response({'detail': 'Identifiants invalides.'}, status=status.HTTP_401_UNAUTHORIZED)
 
 
 def build_auth_response(user):
-    token, created = Token.objects.get_or_create(user=user)
+    token = get_or_create_active_token(user)
     user_serializer = UserSerializer(user)
     return Response({
         'token': token.key,
+        'expires_at': token_expires_at(token),
         'user': user_serializer.data
     })
 
@@ -511,10 +512,11 @@ class TokenRefreshView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         try:
-            token, created = Token.objects.get_or_create(user=request.user)
+            token = rotate_token(request.user)
             user_serializer = UserSerializer(request.user)
             return Response({
                 'token': token.key,
+                'expires_at': token_expires_at(token),
                 'user': user_serializer.data
             })
         except Exception as e:
@@ -2184,6 +2186,19 @@ class WebhookQOSView(APIView):
         )
         verified_status = verification.get('statut')
         if verified_status == Reservation.STATUT_PAYE:
+            if not qos_service.payment_facts_match(
+                verification,
+                expected_reference=transaction_reference,
+                expected_amount=reservation.montant_total,
+            ):
+                return Response(
+                    {
+                        'received': True,
+                        'confirmation': 'manual_review',
+                        'code': 'PAIEMENT_INCOHERENT',
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
             try:
                 reservation_service.confirmer_paiement(
                     reference,
@@ -2242,6 +2257,19 @@ class VerifierPaiementView(APIView):
             )
             nouveau_statut = verification.get('statut')
             if nouveau_statut == Reservation.STATUT_PAYE:
+                if not qos_service.payment_facts_match(
+                    verification,
+                    expected_reference=transaction_reference,
+                    expected_amount=reservation.montant_total,
+                ):
+                    return Response(
+                        {
+                            'erreur': 'PAIEMENT_INCOHERENT',
+                            'statut': reservation.statut_paiement,
+                            'detail': 'Le montant, la devise ou la référence confirmée par le fournisseur ne correspond pas à la réservation.',
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 try:
                     reservation = reservation_service.confirmer_paiement(
                         reservation.reference_evex,

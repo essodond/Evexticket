@@ -72,7 +72,7 @@ export default function PaymentScreen({ navigation, route }: Props) {
     return isNaN(value) ? 0 : value;
   }, [trip.trip_info.price]);
 
-  const totalAmount = useMemo(() => bookingPrice + commission, [bookingPrice]);
+  const totalAmount = useMemo(() => bookingPrice + commission, [bookingPrice, commission]);
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -196,13 +196,13 @@ export default function PaymentScreen({ navigation, route }: Props) {
       };
 
       Alert.alert('Succes', 'Votre paiement a ete confirme avec succes!');
-      navigation.navigate('Ticket', { trip: tripForTicket as any });
-    } catch (error: any) {
+      navigation.navigate('Ticket', { trip: tripForTicket });
+    } catch (error: unknown) {
       if (paymentReference) notifyTicketsChanged();
       if (!(error instanceof PaymentCancelledError) && mountedRef.current) {
         Alert.alert(
           error instanceof PaymentPendingError ? 'Paiement en cours' : 'Erreur',
-          error.message || 'Une erreur est survenue lors du paiement.',
+          error instanceof Error ? error.message : 'Une erreur est survenue lors du paiement.',
         );
       }
     } finally {
@@ -282,7 +282,7 @@ export default function PaymentScreen({ navigation, route }: Props) {
             {paymentMethods.map((method) => (
               <TouchableOpacity key={method.id} style={[styles.paymentMethod, selectedMethod === method.id && styles.paymentMethod_selected]} onPress={() => setSelectedMethod(method.id)}>
                 <View style={[styles.paymentIcon, { backgroundColor: `${method.color}14` }]}>
-                  {method.image ? <Image source={{ uri: method.image }} style={styles.paymentImage} /> : <Ionicons name={method.icon as any} size={24} color={method.color} />}
+                  {method.image ? <Image source={{ uri: method.image }} style={styles.paymentImage} /> : <Ionicons name={method.icon as React.ComponentProps<typeof Ionicons>['name']} size={24} color={method.color} />}
                 </View>
                 <Text style={styles.paymentMethodName}>{method.name}</Text>
                 {selectedMethod === method.id && (

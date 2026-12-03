@@ -1,6 +1,6 @@
 # Suivi EVEX
 
-Derniere mise a jour: 30/11/2026 (Africa/Lome)
+Derniere mise a jour: 03/12/2026 (Africa/Lome)
 
 | Phase / lot | Agent | Etat | Tests | Blocages / notes |
 |---|---|---|---|---|
@@ -28,13 +28,13 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 | Phase 2 - P0-11 migrations au deploiement | orchestrateur | FAIT | JSON/YAML valides; start sans mutation DB; bash syntax NON VERIFIEE (WSL refuse) | Migrations retirees de `start.sh`; phases pre-deploy Render/Railway et release Procfile uniques; initialisation villes/superuser retiree du demarrage web. Migration 0006 preservee intacte. |
 | Phase 2 - P1-01 QR signes et controle atomique | orchestrateur | FAIT HORS PREUVE POSTGRESQL | Backend cible 44/44 dont 1 ignore PostgreSQL; suite 143/143 dont 1 ignore; Web 31/31; build/mobile/check/migrations/diff OK | QR sans PII, HMAC serveur, anciens QR non signes refuses, verrous de lignes et contraintes SQL contre deux validations. PostgreSQL local inaccessible: concurrence reelle NON VERIFIEE. |
 | Phase 2 - P0-12 commandes et secrets de demonstration | orchestrateur | FAIT | Backend cible 3/3; check OK; recherche des identifiants connus vide | DSN en dur retire; terminaison de sessions exige opt-in et `DATABASE_URL`; commandes creant des comptes previsibles ou supprimant les reservations desactivees. Aucune connexion ni suppression executee. |
-| Phase 2 - P1-11 webhooks entrants | orchestrateur | PARTIEL RENFORCE | Backend cible paiements 22/22; check/migrations OK | HMAC lie au timestamp et event ID, fenetre anti-rejeu, hash du payload et reception durable unique. Verification montant/devise fournisseur et concurrence PostgreSQL restent a renforcer. |
+| Phase 2 - P1-11 webhooks entrants | orchestrateur | FAIT HORS PREUVE POSTGRESQL/QOSPAY | Backend cible paiements/logs 25/25; suite complete 166/166 dont 1 ignore; check/migrations OK | HMAC lie au timestamp et event ID, anti-rejeu durable, reference/montant/devise fournisseur verifies avant confirmation. Concurrence PostgreSQL et webhook QosPay sandbox restent NON VERIFIES. |
 | Phase 2 - confidentialite des logs reservation | orchestrateur | FAIT POUR LE FLUX BOOKING | Backend regression 32/32; test interdit nom/e-mail/telephone dans les logs | Requete/reponse completes retirees; seuls action, identifiants techniques, statut et compteurs sont journalises. Revue globale des logs fournisseurs encore a poursuivre. |
 | Phase 2 - hook Git post-commit | orchestrateur | FAIT / SYNTAXE NON VERIFIEE | Opt-in present; masquage d'echec absent | Aucun push par defaut; `EVEX_AUTO_PUSH=1` requis. Aucun commit ni push execute. Shell indisponible pour `sh -n`. |
 | Phase 2 - P1-03 verrou siege 5+2 minutes | orchestrateur | FAIT HORS ORCHESTRATION PERIODIQUE | Backend cible 28/28; check/migrations OK | GET siege sans mutation; purge a la tentative et commande planifiable; extension configurable de 2 minutes appliquee une seule fois apres initiation fournisseur. Celery reste absent. |
 | Phase 2 - P1-06 fermeture reservation | orchestrateur | FAIT PAR DEFAUT GLOBAL | Backend cible 21/21; check/migrations OK | Politique centralisee et configurable a 30 minutes, appliquee aux canaux Booking et paiement mobile. Surcharge par compagnie reste a modeliser. |
 | Phase 2 - deploiement et healthchecks | orchestrateur | FAIT HORS BUILD IMAGE | Backend cible 8/8; `check --deploy` production simulee OK; JSON/YAML OK | Liveness sans DB, readiness avec DB, Docker non-root et collectstatic bloquant; Render/Railway utilisent readiness. Docker Desktop arrete: build/check image NON VERIFIE. |
-| Phase 2 - portee ESLint | orchestrateur | FAIT POUR LA MESURE / CORRECTIONS A POURSUIVRE | `npm run lint`: 440 problemes applicatifs (424 erreurs, 16 avertissements) | Environnements, backend, builds et artefacts exclus de facon ciblee. Aucune regle desactivee; dette principale `no-explicit-any` mesuree mais non corrigee globalement. |
+| Phase 2 - portee ESLint | orchestrateur | FAIT | `npm run lint`: SUCCES, 0 erreur et 9 avertissements Fast Refresh | Environnements, backend, builds et artefacts exclus de facon ciblee. Aucune regle desactivee; les 424 erreurs applicatives initiales ont ete corrigees. |
 | References complementaires erreurs/securite | orchestrateur | LU / INTEGRE PARTIELLEMENT | Extraction complete et controle visuel de 6 pages representatives | Documents v1.0 marques « proposition a valider ». Application immediate des exigences compatibles (francais, moindre privilege, cloisonnement, revocation); contrat d'erreur global, 2FA et politique de mot de passe en attente de validation. |
 
 ## Points ouverts intangibles
@@ -152,7 +152,7 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 
 - `qos_service.valider_webhook` echoue maintenant ferme lorsque `QOSPAY_WEBHOOK_SECRET` est absent. Les routes `/api/payment/webhook/` et `/api/payments/webhook/` exigent toutes deux `X-QOS-Signature` HMAC-SHA256 avant lecture/metier.
 - `manage.py test payments.tests transport.test_mobile_payment_tickets --noinput`: SUCCES, 20/20 en 27,039 s; couvre absence de secret en 401, signature valide, revérification fournisseur simulee et compatibilite de route.
-- Anti-rejeu par timestamp/nonce, evenement persistant et Outbox ne sont pas implementes dans ce correctif: P1-11 reste PARTIEL SECURISE, sans appel fournisseur reel.
+- Cette etape initiale ne couvrait pas encore l'anti-rejeu persistant ni l'Outbox; ils ont ete ajoutes et verifies dans les sections ulterieures. Aucun appel fournisseur reel n'a ete effectue.
 - Les logs `BookingViewSet` ne serialisent plus `request.data`, `response.data`, nom d'utilisateur, nom passager, e-mail ou telephone. Le test de creation verifie explicitement l'absence de ces trois PII.
 - Regression `manage.py test transport.test_booking_payment_gate payments.tests transport.test_mobile_payment_tickets transport.test_security_commands --noinput`: SUCCES, 32/32 en 35,652 s; `manage.py check` et `git diff --check`: SUCCES.
 - `.husky/post-commit` sort sans action par defaut et exige `EVEX_AUTO_PUSH=1`; le `|| true` qui masquait l'echec a ete retire. Verification statique: opt-in present, masquage absent. Syntaxe shell: NON VERIFIEE, aucun `sh.exe` disponible.
@@ -182,3 +182,97 @@ Derniere mise a jour: 30/11/2026 (Africa/Lome)
 - `docs/audit/ARCHITECTURE_REELLE.md`
 - `docs/audit/PLAN_CORRECTION.md`
 - `docs/audit/QUESTIONS.md`
+
+## Préparation au déploiement du 30/11/2026
+
+- CI GitHub ajoutée avec PostgreSQL 16 et Redis 7.4 : `manage.py check --deploy`, contrôle des migrations, migrations et suite backend sur PostgreSQL; tests, build, typecheck mobile et lint côté clients.
+- Celery 5.7.0 et redis-py 8.2.0 intégrés. Le worker libère les sièges expirés; Beat déclenche cette tâche chaque minute et l'outbox toutes les dix secondes. `manage.py test transport.test_tasks transport.test_reservation_expiry --noinput` : SUCCÈS, 5/5 en 3,604 s.
+- Outbox transactionnelle `payments.OutboxEvent` ajoutée : événement de paiement sans PII, verrouillage, traitement atomique, reprise exponentielle et limite de dix tentatives. `manage.py test payments.test_outbox transport.test_tasks transport.test_mobile_payment_tickets --noinput` : SUCCÈS, 19/19 en 22,441 s.
+- API compatible `/api/v1/` et schéma `/api/v1/openapi.json` réservé au staff hors DEBUG. `manage.py test togotrans_api.test_api_v1 --noinput` : SUCCÈS, 3/3 en 0,287 s. Les anciennes URLs `/api/` sont conservées pendant la transition.
+- Déploiement documenté dans `docs/DEPLOIEMENT.md`; processus web/worker/beat déclarés pour Procfile et Render. Scripts PostgreSQL de sauvegarde SHA-256 et de restauration dédiée ajoutés, ainsi qu'un scénario k6 paramétrable jusqu'à 1 000 VU.
+- Régression backend complète : `manage.py test --noinput` : SUCCÈS, 162 tests en 375,324 s, 1 test PostgreSQL ignoré sous SQLite. `manage.py check` et `manage.py makemigrations --check --dry-run` : SUCCÈS.
+- Web : `npm test -- --run` : SUCCÈS, 31/31 en 25,39 s; `npm run build` : SUCCÈS en 29,62 s avec avertissement sur un chunk de 1 492,73 kB. Mobile : `npm --prefix react-native-reference exec tsc -- --noEmit` : SUCCÈS.
+- `npm run lint` : SUCCÈS, 0 erreur et 9 avertissements Fast Refresh non bloquants. Les 424 erreurs initiales ont été corrigées sans désactiver de règle; les dépendances de hooks à impact comportemental ont aussi été corrigées.
+- Le web n'invente plus de QR à partir de données locales, ni dans la liste des billets ni après paiement : seul le `qr_payload` HMAC retourné par Django est rendu; son absence produit un état explicite `QR indisponible`.
+- La création web d'un voyage programmé envoie désormais le champ `trip` exigé par `ScheduledTripSerializer`, au lieu d'un objet trajet étendu avec `trip_id`. `npx vitest run src/components/AddTripModal.test.tsx` : SUCCÈS, 2/2.
+- Validation clients finale : `npm test -- --run` : SUCCÈS, 31/31 en 41,87 s; `npm run build` : SUCCÈS en 47,20 s avec avertissement chunk principal 1 492,54 kB; `npm --prefix react-native-reference exec tsc -- --noEmit` : SUCCÈS.
+- Validation backend finale ciblée : `manage.py check` et `makemigrations --check --dry-run` : SUCCÈS; `manage.py test togotrans_api.test_api_v1 payments.test_outbox transport.test_tasks transport.test_mobile_payment_tickets --noinput` : SUCCÈS, 22/22 en 52,817 s. `manage.py check --deploy` avec environnement de validation hors DEBUG : SUCCÈS, 0 problème.
+- YAML CI/Render et scripts PowerShell : syntaxe validée. Inspection Celery : tâches découvertes, mais connexion au broker ÉCHEC car aucun Redis local n'écoute sur `127.0.0.1:6379`.
+- NON VÉRIFIÉ : concurrence transactionnelle PostgreSQL, restauration réelle d'un dump, charge k6, construction Docker (daemon arrêté), déploiement de préproduction et webhooks QosPay sandbox. Ces validations exigent une infrastructure et/ou des identifiants externes; O1 à O4 restent ouverts.
+- Le démarrage hors DEBUG refuse désormais une `SECRET_KEY` vide ou inférieure à 50 caractères. `manage.py check --deploy` : SUCCÈS, aucun avertissement; tests ciblés production/API/outbox/tâches : SUCCÈS, 6/6 en 3,433 s.
+
+## Validation finale du dépôt du 01/12/2026
+
+- Les confirmations de paiement exigent désormais une correspondance exacte de la référence fournisseur, du montant décimal et de la devise `XOF`; valeur absente ou incohérente renvoie 409 et conserve la réservation en attente. `manage.py test transport.test_mobile_payment_tickets --noinput` : SUCCÈS, 19/19 en 27,359 s.
+- Les logs console Django sont structurés en JSON avec horodatage UTC, niveau, logger, message, `request_id` éventuel et exception. `manage.py test togotrans_api.test_json_logging payments.tests transport.test_mobile_payment_tickets --noinput` : SUCCÈS, 25/25 en 38,062 s; `manage.py check` : SUCCÈS.
+- Régression backend complète sous SQLite : `manage.py check`, `manage.py makemigrations --check --dry-run`, puis `manage.py test --noinput` : SUCCÈS, 166/166 en 281,542 s, dont 1 test transactionnel PostgreSQL ignoré. `python -m pip check` : aucune dépendance cassée.
+- Dépendances web de production et de développement mises à niveau, notamment React Router 7.18.7, jsPDF 4.2.1, Vite 8.4.0 et Vitest 5.1.2. `npm audit --audit-level=high` : 0 vulnérabilité; `npm test -- --run` : SUCCÈS, 31/31; `npm run build` : SUCCÈS en 17,26 s; `npm run lint` : 0 erreur et 9 avertissements; typechecks web et mobile : SUCCÈS.
+- CI renforcée par `pip check`, audit npm de production et typecheck web. `ci.yml` est un YAML valide; les deux scripts k6 passent `node --check`; `git diff --check` : SUCCÈS avec avertissements de fins de ligne seulement.
+- `docs/EXPLOITATION.md` définit les alertes, seuils initiaux, diagnostics et preuves d'ouverture. `scripts/load/k6_public_flows.js` couvre readiness, villes, partenaires et voyages programmés sans réservation ni paiement réel.
+- NON VÉRIFIÉ : exécution CI distante, concurrence transactionnelle PostgreSQL, Redis/Celery réels, restauration d'un dump, charge k6, construction Docker, alertes hébergeur, préproduction et QosPay sandbox. O1 à O4 restent ouverts.
+
+## Configuration de test LAN du 02/12/2026
+
+- Mobile configuré sur `http://192.168.1.64:8000/api/v1`; `app.config.js` normalise aussi les surcharges qui ne contiennent que l'hôte afin que tous les services, dont le paiement, utilisent `/api/v1`.
+- Base SQLite locale migrée avec `manage.py migrate --noinput`. Serveur Django lancé sur `0.0.0.0:8000`; contrôles réseau : `/health/live/`, `/api/v1/cities/` et `/api/v1/partners/` retournent 200.
+- Dépendances Expo synchronisées et Metro lancé en mode LAN. Le manifeste Android expose l'API attendue et le bundle Android est compilé avec succès : HTTP 200, 10 341 292 octets.
+- À corriger hors de cette configuration réseau : le typecheck mobile signale des incompatibilités de types existantes après synchronisation Expo; `npm audit --omit=dev` signale 26 vulnérabilités transitives, dont certaines exigent une mise à niveau majeure de React Navigation/Expo. Aucun `npm audit fix --force` n'a été appliqué.
+
+## Migration mobile Expo SDK 58 du 03/12/2026
+
+- Migration incrémentale officielle vers Expo 58.1.1, React Native 0.88.1 et React 19.3.0; modules Expo alignés par `expo install --fix`. React Navigation passe en 7.5.2, Bottom Tabs 7.22.0 et Native Stack 7.21.1.
+- Adaptations Strict TypeScript API RN 0.88 : instances `ScrollView`, refs `ViewShot`, props StatusBar/Swipeable, types de navigation imbriquée, Viewability FlatList et contrats de réponses mobiles. `npm exec tsc -- --noEmit` : SUCCÈS, 0 erreur.
+- `expo install --check` : dépendances à jour. `npm ls` : aucune dépendance invalide. `npm audit --omit=dev --audit-level=high` : aucun niveau haut ou critique; trois alertes modérées restent dans `@expo/fingerprint`, dont la correction automatique proposée rétrograderait Expo vers 52 et n'a pas été appliquée.
+- Expo Doctor : 19/20. Les schémas, dépendances, configuration et icône passent; le seul contrôle restant concerne trois fichiers `.expo` suivis historiquement et désormais supprimés/ignorés, qui ne disparaîtront de l'index qu'au prochain commit utilisateur.
+- Nouvelle icône carrée PNG `assets/app-icon-sdk58.png`, créée à partir du logo EVEX existant et référencée pour iOS/Android. La configuration dynamique consomme maintenant correctement `app.json`.
+- Validation LAN iOS : API Django 200, manifeste `exposdk:58.0.0`, API `http://192.168.1.64:8000/api/v1`, hôte Metro `192.168.1.64:8081`; bundle iOS HTTP 200, 10 781 208 octets.
+
+## Correctifs d'exécution mobile du 03/12/2026
+
+- `ReanimatedSwipeable` utilise désormais `dragOffsetFromRight={-18}`, conforme au contrat non positif de `react-native-gesture-handler` 3.3.0.
+- Les routes publiques de connexion, inscription, villes, partenaires et consultation des trajets n'envoient plus le token local. Un token périmé ne peut donc plus transformer une route `AllowAny` en réponse 403.
+- La restauration de session supprime le token et le profil local après un refus 401/403 de `/me/`; une panne réseau conserve seulement le cache hors ligne. Les refus attendus sont journalisés comme avertissements, sans masquer l'exception.
+- `npm exec tsc -- --noEmit` : SUCCÈS, code 0. Validation LAN : `/api/v1/cities/` HTTP 200, manifeste `exposdk:58.0.0` via `192.168.1.64:8081`, bundle iOS HTTP 200 (10 781 881 octets). `manage.py check` : SUCCÈS, 0 problème.
+
+## Charge critique de préproduction du 03/12/2026
+
+- Ajout de `scripts/load/k6_staging_critical_flows.js` : lectures authentifiées billets/réservations et statistiques compagnie, puis scénarios mutatifs opt-in pour réservation, paiement sandbox, webhook HMAC et scan de QR jetables.
+- Le garde partagé `staging_guard.js` refuse les hôtes EVEX de production, exige `LOAD_TEST_ACK=EVEX_STAGING_ONLY` et impose un identifiant de campagne à toute mutation. Paiement, webhook et QR restent désactivés sans variables explicites; aucun appel fournisseur ni scan n'a été exécuté.
+- CI complétée par l'auto-contrôle du garde et `node --check` sur les trois scripts k6. `node scripts/load/staging_guard.selfcheck.mjs` et les trois contrôles de syntaxe : SUCCÈS. YAML CI : SUCCÈS. `npm run lint` : SUCCÈS, 0 erreur et 9 avertissements Fast Refresh existants.
+- Exécution k6 réelle : NON VÉRIFIÉE, car k6 n'est pas installé localement et aucune préproduction dédiée avec fixtures jetables n'est disponible dans cette session.
+
+## Intégrité des sauvegardes du 03/12/2026
+
+- `backup_postgres.ps1` refuse désormais un dump absent ou vide. `verify_postgres_restore.ps1` vérifie obligatoirement le manifeste SHA-256 avant tout appel à `pg_restore` et exige `EVEX_DEDICATED_RESTORE_DATABASE` pour confirmer une base cible dédiée.
+- Le mode `-VerifyOnly` permet un contrôle d'intégrité sans toucher à PostgreSQL. L'auto-test `backup_hash.selfcheck.ps1` valide une somme correcte et le rejet d'une somme incorrecte; le script de restauration échoue fermé si le manifeste manque.
+- Auto-test SHA-256, analyse syntaxique des quatre scripts PowerShell, rejet sans manifeste et YAML CI : SUCCÈS. Restauration PostgreSQL réelle : NON VÉRIFIÉE, aucune base dédiée ni dump réel n'étant disponibles dans cette session.
+
+## Bootstrap administrateur et guides de déploiement du 03/12/2026
+
+- Le `Procfile` exécute uniquement les migrations pendant la phase release; la création automatique de superutilisateur a été retirée. `create_superuser.py` est désormais désactivé sans `EVEX_ALLOW_SUPERUSER_BOOTSTRAP=1` et exige identifiant, e-mail et mot de passe explicites; la procédure recommandée reste `manage.py createsuperuser` ponctuellement.
+- Le code dormant `transport/models.py` ne contient plus de PIN `1234`; l'introspection confirme que Django charge le paquet actif `transport/models/`, qui créait déjà les profils avec `pin=None`. Les anciens guides Render/Railway ont été alignés et quatre copies d'un secret QosPay d'apparence réelle ont été remplacées par des placeholders de coffre.
+- `manage.py test togotrans_api.test_deployment_bootstrap transport.test_pin_security togotrans_api.test_health togotrans_api.test_production_settings --noinput` : SUCCÈS, 9/9 en 3,396 s. `manage.py check` et `makemigrations --check --dry-run` : SUCCÈS, aucun changement.
+- `start.sh` et le conteneur utilisent désormais le même démarrage Gunicorn avec `${PORT:-8000}`; le Dockerfile conserve l'utilisateur non-root et son healthcheck. Six tests statiques verrouillent Procfile, Render, Railway, Docker et l'absence de mutation DB/compte au démarrage : SUCCÈS, 6/6 en 0,224 s. Construction de l'image : NON VÉRIFIÉE, daemon Docker indisponible.
+- La CI possède maintenant un job `container` bloquant : construction de `backend/Dockerfile`, démarrage réel, vérification de `/health/live/` et contrôle que l'UID du processus n'est pas `0`. Structure YAML et présence des jobs `backend`, `container`, `clients` : SUCCÈS. Exécution locale/distante de l'image : NON VÉRIFIÉE; `docker version` échoue car le daemon Docker Desktop n'est pas démarré.
+
+## CORS et CSRF de production du 03/12/2026
+
+- Les origines localhost, HTTP et les regex génériques `*.evex-tg.com` sont désormais limitées à `DEBUG=True`. En production, les valeurs par défaut sont une liste HTTPS fermée; `CORS_ALLOW_ALL=True` ou toute origine CORS HTTP provoque un échec de démarrage explicite.
+- `CORS_ALLOWED_ORIGINS` et `CSRF_TRUSTED_ORIGINS` sont configurables par environnement; l'ancienne variable Render `CORS_EXTRA_ORIGINS` reste compatible mais subit le même contrôle HTTPS. Tous les guides Render/Railway recommandent désormais `CORS_ALLOW_ALL=False` et des origines exactes.
+- `manage.py test togotrans_api.test_production_settings togotrans_api.test_deployment_bootstrap togotrans_api.test_health --noinput` : SUCCÈS, 13/13 en 11,959 s. `manage.py check --deploy` avec environnement de production simulé : SUCCÈS, 0 problème. `git diff --check` : SUCCÈS.
+
+## Cycle de vie des tokens du 03/12/2026
+
+- L'authentification DRF utilise désormais `ExpiringTokenAuthentication` avec `AUTH_TOKEN_TTL_SECONDS=86400` configurable. Un token expiré est rejeté en 401 puis supprimé; les connexions renouvellent un token expiré et exposent `expires_at`.
+- `/api/v1/token/refresh/` effectue une rotation atomique : l'ancienne clé est révoquée avant l'émission de la nouvelle. Les révocations existantes lors d'une suspension compagnie restent appliquées. Aucun JWT ni dépendance supplémentaire n'a été introduit.
+- `manage.py test transport.test_token_lifecycle --noinput` : SUCCÈS, 4/4 en 9,651 s (connexion, inscription, expiration/révocation et rotation). `manage.py test transport.test_company_suspension --noinput` : SUCCÈS, 10/10 en 99,949 s. `manage.py check`, migrations à sec et `git diff --check` : SUCCÈS.
+- Régression backend complète après alignement des deux assertions historiques `403` vers le statut d'authentification `401` : `manage.py test --noinput` : SUCCÈS, 179 tests en 401,613 s, dont 1 test transactionnel PostgreSQL ignoré sous SQLite.
+
+## Revalidation clients et CI du 03/12/2026
+
+- Web `npm test -- --run` : SUCCÈS, 31/31 en 30,33 s; `npm run build` : SUCCÈS en 8,17 s avec avertissement de chunk principal à 1 511,32 kB; `npm run lint` : SUCCÈS, 0 erreur et 9 avertissements Fast Refresh; `npx tsc --noEmit` : SUCCÈS.
+- Mobile `npm exec tsc -- --noEmit` : SUCCÈS. `npm audit --omit=dev --audit-level=high` retourne uniquement 3 alertes modérées transitives via `@expo/fingerprint`; `npm audit fix --force` proposerait une rétrogradation cassante vers Expo 52 et n'est pas appliqué.
+- Audit web de production : `npm audit --omit=dev --audit-level=high` : SUCCÈS, 0 vulnérabilité. Python `pip check` : SUCCÈS, aucune dépendance cassée.
+- Le job CI clients installe maintenant explicitement les dépendances du sous-projet mobile avec `npm ci --prefix react-native-reference` et audite aussi ses dépendances de production avant le typecheck. Analyse YAML : SUCCÈS (`CI_YAML_OK`). Exécution CI distante : NON VÉRIFIÉE.
+- La première exécution propre de `npm ci --prefix react-native-reference` a détecté un lockfile désynchronisé après Expo 58. `npm install` a régénéré uniquement le graphe verrouillé; la seconde exécution `npm ci --prefix react-native-reference` : SUCCÈS, 607 paquets installés et 608 audités. Après cette installation propre, `npm ls --all` et `npm exec tsc -- --noEmit` : SUCCÈS; `expo install --check` indique les dépendances à jour avec sa table locale (réseau Expo désactivé, validation distante NON VÉRIFIÉE).
+- Le client web stocke désormais réellement le token DRF dans `sessionStorage` et supprime tout ancien token persistant de `localStorage`; la fermeture du navigateur termine donc la session web comme annoncé. Test ciblé : SUCCÈS, 2/2; suite web complète : SUCCÈS, 33/33 en 26,05 s; typecheck et build : SUCCÈS.

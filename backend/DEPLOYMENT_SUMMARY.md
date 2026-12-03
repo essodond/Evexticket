@@ -30,7 +30,8 @@
    - DEBUG=False
    - SECRET_KEY=[générée]
    - ALLOWED_HOSTS=your-app.railway.app
-   - CORS_ALLOW_ALL=True
+   - CORS_ALLOW_ALL=False
+   - CORS_ALLOWED_ORIGINS=https://evex-tg.com,https://www.evex-tg.com
 7. Railway détecte le Procfile et démarre automatiquement
 8. Attends 2-3 min, puis vérifie les logs
 ```
@@ -60,8 +61,7 @@ railway logs        # Vérifie les logs
 3. Installe les dépendances (pip install -r requirements.txt)
 4. Collecte les static files (python manage.py collectstatic)
 5. Lance la commande "release" du Procfile:
-   - Applique les migrations (python manage.py migrate)
-   - Crée le superuser (python create_superuser.py)
+   - Applique uniquement les migrations (python manage.py migrate)
 6. Lance la commande "web" du Procfile:
    - Démarre Gunicorn (gunicorn togotrans_api.wsgi:application)
 7. L'app est maintenant LIVE! 🎉
@@ -138,14 +138,15 @@ ALLOWED_HOSTS=your-app.railway.app
 DATABASE_URL=<généré par Railway>
 
 # CORS
-CORS_ALLOW_ALL=True
+CORS_ALLOW_ALL=False
+CORS_ALLOWED_ORIGINS=https://evex-tg.com,https://www.evex-tg.com
 CORS_EXTRA_ORIGINS=https://yourdomain.com
 
 # Qospay
 QOSPAY_BASE_URL=https://api.qosic.net
 QOSPAY_CLIENT_ID=USR01
 QOSPAY_USERNAME=USR01
-QOSPAY_PASSWORD=YG739G5XFVPYYV4ADJVW
+QOSPAY_PASSWORD=[secret-fourni-par-qospay-dans-le-coffre]
 QOSPAY_CALLBACK_URL=https://your-app.railway.app/api/payments/webhook/
 
 # Email (optionnel)

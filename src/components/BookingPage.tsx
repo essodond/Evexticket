@@ -20,6 +20,8 @@ interface Trip {
   availableSeats?: number;
   capacity?: number;
   totalSeats?: number;
+  date?: string;
+  seats?: Array<{ status: string; number: number | string }>;
 }
 
 interface BookingPageProps {
@@ -43,7 +45,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ trip, searchData, onBack, onP
       if (!isNaN(d.getTime())) {
         return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       }
-    } catch {}
+    } catch { /* Keep the original value when it is not a valid date. */ }
     return String(timeStr);
   };
 
@@ -64,30 +66,29 @@ const BookingPage: React.FC<BookingPageProps> = ({ trip, searchData, onBack, onP
   // Initialize occupied seats from trip.seats (already included in search results)
   // This gives instant correct display without waiting for the availability API call.
   const [occupiedSeatNumbers, setOccupiedSeatNumbers] = useState<Set<string>>(() => {
-    const seats = (trip as any)?.seats;
+    const seats = trip.seats;
     if (Array.isArray(seats) && seats.length > 0) {
       return new Set(
         seats
-          .filter((s: any) => s.status === 'occupied')
-          .map((s: any) => String(s.number))
+          .filter((seat) => seat.status === 'occupied')
+          .map((seat) => String(seat.number))
       );
     }
     return new Set<string>();
   });
+
+  const travelDate = searchData?.date || searchData?.travel_date || trip.date;
+  const originStop = searchData?.origin_stop || searchData?.origin_stop_id || searchData?.originStop || searchData?.departure_city || searchData?.departure;
+  const destinationStop = searchData?.destination_stop || searchData?.destination_stop_id || searchData?.destinationStop || searchData?.arrival_city || searchData?.arrival;
 
   // Refresh occupied seats from the availability API (for up-to-date data)
   useEffect(() => {
     let mounted = true;
     // trip.id = Trip (route) ID after flattenScheduledTrips — backend expects Trip.id for ScheduledTrip.objects.get(trip_id=...)
     const tripId = trip?.id;
-    const travelDate = searchData?.date || searchData?.travel_date || (trip as any)?.date;
     if (!tripId || !travelDate) return;
 
-    // Prefer availability endpoint which can restrict to a segment
-    const originStop = searchData?.origin_stop || searchData?.origin_stop_id || searchData?.originStop || searchData?.departure_city || searchData?.departure;
-    const destinationStop = searchData?.destination_stop || searchData?.destination_stop_id || searchData?.destinationStop || searchData?.arrival_city || searchData?.arrival;
-
-    apiService.getAvailability(tripId, travelDate, originStop as any, destinationStop as any)
+    apiService.getAvailability(tripId, travelDate, originStop, destinationStop)
       .then((resp) => {
         if (!mounted) return;
         // Only update if the API actually returned occupied_seats (not an old stub response)
@@ -109,7 +110,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ trip, searchData, onBack, onP
       });
 
     return () => { mounted = false; };
-  }, [trip?.id, (trip as any)?.trip, searchData?.date, searchData?.travel_date]);
+  }, [trip.id, travelDate, originStop, destinationStop]);
 
   // Check trip availability
   useEffect(() => {
@@ -176,7 +177,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ trip, searchData, onBack, onP
   const displayDeparture = trip.departure_city_name || trip.departure || (searchData?.departure || '-');
   const displayArrival = trip.arrival_city_name || trip.arrival || (searchData?.arrival || '-');
   const displayCompany = trip.company_name || (trip.company !== undefined ? String(trip.company) : '-');
-  const displayDateStr = searchData?.date || searchData?.travel_date || (trip as any)?.date;
+  const displayDateStr = searchData?.date || searchData?.travel_date || trip.date;
   const displayDate = displayDateStr ? new Date(displayDateStr).toLocaleDateString('fr-FR') : '-';
   const priceNum = typeof trip.price === 'number' ? trip.price : parseFloat(String(trip.price));
 

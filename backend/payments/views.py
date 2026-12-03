@@ -3,11 +3,12 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication, TokenAuthentication
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
+from togotrans_api.authentication import ExpiringTokenAuthentication
 
 from .models import Transaction
 from .webhook_security import secure_qos_webhook
@@ -43,7 +44,7 @@ class TransactionStatusView(APIView):
     """Endpoint mobile pour verifier le statut d'une transaction."""
 
     permission_classes = [IsAuthenticated]
-    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    authentication_classes = [ExpiringTokenAuthentication, SessionAuthentication]
 
     @staticmethod
     def _canonical_phone(value):
@@ -147,6 +148,19 @@ class QosPayWebhookView(APIView):
             )
             verified_status = verification.get('statut')
             if verified_status == Reservation.STATUT_PAYE:
+                if not qos_service.payment_facts_match(
+                    verification,
+                    expected_reference=reservation.transaction_id_qos or reservation.reference_evex,
+                    expected_amount=reservation.montant_total,
+                ):
+                    return Response(
+                        {
+                            'received': True,
+                            'confirmation': 'manual_review',
+                            'code': 'PAIEMENT_INCOHERENT',
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 try:
                     reservation_service.confirmer_paiement(
                         reservation.reference_evex,

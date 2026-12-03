@@ -62,8 +62,8 @@ const AgencyModal: React.FC<AgencyModalProps> = ({ open, agency, cities, agents,
         ? await apiService.updateCompanyAgency(agency.id, payload)
         : await apiService.createCompanyAgency(payload);
       onSaved(saved);
-    } catch (saveError: any) {
-      setError(saveError?.message || "Impossible d'enregistrer l'agence.");
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : "Impossible d'enregistrer l'agence.");
     } finally {
       setSaving(false);
     }

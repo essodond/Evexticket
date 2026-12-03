@@ -64,7 +64,8 @@ Railway va automatiquement détecter le `Procfile`. Les variables d'env à ajout
 | `DEBUG` | `False` |
 | `ALLOWED_HOSTS` | `your-app.railway.app,yourdomain.com` |
 | `SECRET_KEY` | *(Génère une clé forte)* |
-| `CORS_ALLOW_ALL` | `True` |
+| `CORS_ALLOW_ALL` | `False` |
+| `CORS_ALLOWED_ORIGINS` | `https://evex-tg.com,https://www.evex-tg.com` |
 | `CORS_EXTRA_ORIGINS` | *(URL de ton frontend)* |
 | `QOSPAY_CALLBACK_URL` | `https://your-app.railway.app/api/payments/webhook/` |
 | `PYTHON_VERSION` | `3.12.3` |
@@ -81,7 +82,7 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 1. Railway détecte le `Procfile` automatiquement
 2. Il utilisera la commande `release` pour les migrations :
    ```
-   python manage.py migrate --no-input && python create_superuser.py
+   python manage.py migrate --no-input
    ```
 3. Il utilisera `web` pour lancer l'app :
    ```

@@ -38,7 +38,7 @@ const ResultsPage: React.FC<ResultsPageProps> = ({
         month: 'long',
         day: 'numeric',
       });
-    } catch (error) {
+    } catch {
       return String(dateStr);
     }
   };
@@ -50,12 +50,10 @@ const ResultsPage: React.FC<ResultsPageProps> = ({
       const [hours, minutes] = timeStr.split(':');
       return `${hours}:${minutes}`;
     }
-    try {
-      const date = new Date(timeStr);
-      if (!isNaN(date.getTime())) {
-        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      }
-    } catch {}
+    const date = new Date(timeStr);
+    if (!isNaN(date.getTime())) {
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
     return String(timeStr);
   };
 

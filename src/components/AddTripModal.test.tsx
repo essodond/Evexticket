@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AddTripModal from './AddTripModal';
 import apiService from '../services/api';
+import type { Company, ScheduledTrip, Trip } from '../services/api';
 
 vi.mock('../services/api', () => ({
   default: {
@@ -23,8 +24,8 @@ describe('AddTripModal with CockroachDB IDs', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(apiService.createTrip).mockResolvedValue({ id: createdTripId } as any);
-    vi.mocked(apiService.createScheduledTrip).mockResolvedValue({ id: '1200803790000000001' } as any);
+    vi.mocked(apiService.createTrip).mockResolvedValue({ id: createdTripId } as unknown as Trip);
+    vi.mocked(apiService.createScheduledTrip).mockResolvedValue({ id: '1200803790000000001' } as unknown as ScheduledTrip);
   });
 
   it('preserves every large ID through trip and scheduled-trip creation', async () => {
@@ -77,7 +78,7 @@ describe('AddTripModal with CockroachDB IDs', () => {
         onClose={vi.fn()}
         onSave={vi.fn()}
         editingTrip={null}
-        companies={[{ id: companyId, name: 'Evex Express' } as any]}
+        companies={[{ id: companyId, name: 'Evex Express' } as unknown as Company]}
         cities={[
           { id: departureId, name: 'Lomé' },
           { id: arrivalId, name: 'Kara' },

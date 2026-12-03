@@ -96,7 +96,7 @@ class AIAssistantApiTests(APITestCase):
 
     def test_natural_search_requires_authentication(self):
         response = self.client.post("/api/ai/search/", {"query": "Kara IA vers Lomé IA demain"})
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 401)
 
     def test_natural_search_returns_real_scheduled_trip(self):
         self.authenticate(self.client_user)

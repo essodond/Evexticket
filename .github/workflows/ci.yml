@@ -1,0 +1,104 @@
+name: EVEX CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: evex
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d evex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/evex
+      DATABASE_ENGINE: django.db.backends.postgresql
+      REDIS_URL: redis://127.0.0.1:6379/0
+      SECRET_KEY: ci-only-secret-key-000000000000000000000000000000000000000000
+      DEBUG: 'False'
+      QOSPAY_WEBHOOK_SECRET: ci-only-webhook-secret
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: pip check
+      - run: python manage.py check --deploy
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --no-input
+      - run: python manage.py test --noinput
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build --tag evex-backend:ci backend
+      - name: Verify container liveness
+        run: |
+          docker run --detach --name evex-backend-ci \
+            --env DEBUG=True \
+            --env SECRET_KEY=ci-container-only-secret-key-000000000000000000000000000000000 \
+            --publish 8000:8000 \
+            evex-backend:ci
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/health/live/; then
+              test "$(docker exec evex-backend-ci id -u)" != "0"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs evex-backend-ci
+          exit 1
+      - name: Stop container
+        if: always()
+        run: docker rm --force evex-backend-ci || true
+
+  clients:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix react-native-reference
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --prefix react-native-reference --omit=dev --audit-level=high
+      - run: npm test -- --run
+      - run: npm run build
+      - run: npx tsc --noEmit
+      - run: npm --prefix react-native-reference exec tsc -- --noEmit
+      - run: node scripts/load/staging_guard.selfcheck.mjs
+      - run: node --check scripts/load/k6_readiness.js && node --check scripts/load/k6_public_flows.js && node --check scripts/load/k6_staging_critical_flows.js
+      - run: pwsh -File scripts/backup_hash.selfcheck.ps1
+      - run: npm run lint

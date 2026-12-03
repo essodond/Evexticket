@@ -1,7 +1,8 @@
 import React from 'react';
 import { MapPin } from 'lucide-react';
+import type { ScheduledTrip } from '../services/api';
 
-const RecentTripsTable: React.FC<{ trips: any[] }> = ({ trips }) => {
+const RecentTripsTable: React.FC<{ trips: ScheduledTrip[] }> = ({ trips }) => {
   return (
     <div className="bg-white rounded-xl p-4 shadow-sm border">
       <h3 className="text-sm font-semibold mb-4">Voyages récents</h3>
@@ -21,7 +22,7 @@ const RecentTripsTable: React.FC<{ trips: any[] }> = ({ trips }) => {
             {trips.length === 0 ? (
               <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Aucun voyage récent</td></tr>
             ) : (
-              trips.map((t:any) => (
+              trips.map((t) => (
                 <tr key={t.scheduled_trip_id ?? t.id} className="hover:bg-blue-50/30">
                   <td className="px-4 py-3"><div className="flex items-center gap-2"><div className="w-8 h-8 rounded bg-blue-50 flex items-center justify-center"><MapPin size={14} className="text-blue-600"/></div>{t.departure_city_name} → {t.arrival_city_name}</div></td>
                   <td className="px-4 py-3 text-sm text-gray-600">{t.date}</td>

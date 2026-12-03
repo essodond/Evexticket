@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import apiService from '../services/api';
+import apiService, { GuichetScanResult } from '../services/api';
 
-interface Props { open: boolean; onClose: () => void; onResult?: (data:any)=>void }
+interface Props { open: boolean; onClose: () => void; onResult?: (data: GuichetScanResult) => void }
 
 const GuichetScannerModal: React.FC<Props> = ({ open, onClose, onResult }) => {
   const [raw, setRaw] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<GuichetScanResult | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true); setError(null);
@@ -17,8 +17,8 @@ const GuichetScannerModal: React.FC<Props> = ({ open, onClose, onResult }) => {
       const resp = await apiService.scannerQrGuichet(payload);
       setResult(resp);
       onResult?.(resp);
-    } catch (err: any) {
-      setError(err?.message || 'Erreur');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erreur');
     } finally { setLoading(false); }
   };
 

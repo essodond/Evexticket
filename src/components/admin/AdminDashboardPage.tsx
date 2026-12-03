@@ -9,7 +9,7 @@ const AdminDashboardPage: React.FC = () => {
   const [data, setData] = useState<PlatformAdminDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => { setLoading(true); try { setData(await apiService.getPlatformAdminDashboard()); setError(null); } catch (err: any) { setError(err?.message || 'Impossible de charger le tableau de bord.'); } finally { setLoading(false); } }, []);
+  const load = useCallback(async () => { setLoading(true); try { setData(await apiService.getPlatformAdminDashboard()); setError(null); } catch (error: unknown) { setError(error instanceof Error ? error.message : 'Impossible de charger le tableau de bord.'); } finally { setLoading(false); } }, []);
   useEffect(() => { void load(); }, [load]);
 
   return <AdminPageShell title="Tableau de bord global" description="Pilotez l’activité complète d’EvexTicket avec les données consolidées de toutes les compagnies et de tous les canaux de vente." actions={<PrimaryButton onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Actualiser</PrimaryButton>}>

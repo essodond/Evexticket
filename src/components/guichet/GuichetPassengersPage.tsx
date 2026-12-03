@@ -6,6 +6,7 @@ import GuichetPageShell from './GuichetPageShell';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const money = (value: unknown) => `${Number(value || 0).toLocaleString('fr-FR')} FCFA`;
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const displayDate = (value?: string | null) => value
   ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00`))
   : '—';
@@ -30,8 +31,8 @@ const GuichetPassengersPage: React.FC = () => {
     try {
       setTrips(await apiService.getGuichetVoyagesDisponibles(date));
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les voyages.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les voyages.'));
     } finally {
       setLoading(false);
     }
@@ -47,8 +48,8 @@ const GuichetPassengersPage: React.FC = () => {
     try {
       setPassengers(await apiService.passagersVoyage(String(trip.id)));
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les passagers.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les passagers.'));
     } finally {
       setPassengersLoading(false);
     }
@@ -90,8 +91,8 @@ const GuichetPassengersPage: React.FC = () => {
       const result = await apiService.actionCompanyTicket(ticket.source, ticket.id, action, reason, changes);
       await showPassengers(selectedTrip);
       window.alert(result.detail);
-    } catch (actionError: any) {
-      setError(actionError?.message || 'Opération impossible sur ce passager.');
+    } catch (actionError: unknown) {
+      setError(errorMessage(actionError, 'Opération impossible sur ce passager.'));
     }
   };
 

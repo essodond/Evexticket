@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { AlertCircle, ArrowLeft, Building2, CheckCircle, Eye, EyeOff, Lock, Mail, Phone, Shield, Ticket, User } from 'lucide-react';
 import { AuthPortal, useAuth } from '../contexts/AuthContext';
+import type { AuthUser } from '../services/api';
 
 interface AuthPageProps {
   mode: 'login' | 'register';
   onBack: () => void;
-  onSuccess: (user?: any) => void;
+  onSuccess: (user?: AuthUser) => void;
   onSwitchMode: (mode: 'login' | 'register') => void;
   logoUrl?: string;
   siteTitle?: string;
@@ -145,8 +146,8 @@ const AuthPage: React.FC<AuthPageProps> = ({
         portal,
       );
       onSuccess(user);
-    } catch (error: any) {
-      setErrors({ identifier: error.message || 'Connexion impossible' });
+    } catch (error: unknown) {
+      setErrors({ identifier: error instanceof Error ? error.message : 'Connexion impossible' });
     } finally {
       setIsLoading(false);
     }

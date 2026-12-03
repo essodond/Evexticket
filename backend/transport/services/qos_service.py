@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import logging
 import uuid
+from decimal import Decimal, InvalidOperation
 
 import requests
 from django.conf import settings
@@ -11,6 +12,49 @@ from payments.services import QosPayService, extract_message, extract_response_c
 
 
 logger = logging.getLogger(__name__)
+
+
+def _provider_value(data, *names):
+    if not isinstance(data, dict):
+        return None
+    containers = [data]
+    nested = data.get('data')
+    if isinstance(nested, dict):
+        containers.append(nested)
+    for container in containers:
+        for name in names:
+            value = container.get(name)
+            if value not in (None, ''):
+                return value
+    return None
+
+
+def payment_facts_match(
+    verification,
+    *,
+    expected_reference,
+    expected_amount,
+    expected_currency='XOF',
+):
+    """Échoue fermé si QOS ne confirme pas référence, montant et devise."""
+    provider_reference = verification.get('provider_reference')
+    provider_amount = verification.get('provider_amount')
+    provider_currency = verification.get('provider_currency')
+    try:
+        amount_matches = Decimal(str(provider_amount)) == Decimal(str(expected_amount))
+    except (InvalidOperation, TypeError, ValueError):
+        amount_matches = False
+    reference_matches = str(provider_reference or '') == str(expected_reference)
+    currency_matches = str(provider_currency or '').upper() == str(expected_currency).upper()
+    if not (reference_matches and amount_matches and currency_matches):
+        logger.warning(
+            'QOS payment facts mismatch reference_match=%s amount_match=%s currency_match=%s',
+            reference_matches,
+            amount_matches,
+            currency_matches,
+        )
+        return False
+    return True
 
 
 def generate_transref():
@@ -138,6 +182,20 @@ def verifier_paiement(transaction_id, operateur):
         'statut': status_map.get(response_code, 'en_attente'),
         'responsecode': response_code,
         'responsemsg': extract_message(data),
+        'provider_reference': _provider_value(
+            data,
+            'transref',
+            'transRef',
+            'reference',
+            'transaction_reference',
+        ),
+        'provider_amount': _provider_value(
+            data,
+            'amount',
+            'montant',
+            'montant_total',
+        ),
+        'provider_currency': _provider_value(data, 'currency', 'devise'),
         'raw': data,
         'erreur': None,
     }

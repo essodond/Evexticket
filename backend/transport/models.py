@@ -5,7 +5,6 @@ from django.utils import timezone
 from datetime import timedelta
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from django.contrib.auth.hashers import make_password
 
 
 class Company(models.Model):
@@ -505,13 +504,7 @@ def create_user_profile(sender, instance, created, **kwargs):
     """Créer automatiquement un profil lors de la création d'un utilisateur."""
     if created:
         try:
-            profile = UserProfile.objects.create(user=instance)
-            # Définir un PIN par défaut '1234' haché pour les anciens/futurs utilisateurs
-            try:
-                profile.pin = make_password('1234')
-                profile.save()
-            except Exception:
-                pass
+            UserProfile.objects.create(user=instance)
         except Exception:
             # Éviter de bloquer la création d'utilisateur en cas d'erreur
             pass

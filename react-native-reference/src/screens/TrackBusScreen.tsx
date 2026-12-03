@@ -267,8 +267,9 @@ export default function TrackBusScreen({ navigation, route }: Props) {
     return () => { cancelled = true; };
   }, [incidentNotificationStorageKey, incidentNotificationsReady, snapshot?.safety?.alerts, tripId]);
 
+  const currentPosition = snapshot?.current_position;
   useEffect(() => {
-    const position = snapshot?.current_position;
+    const position = currentPosition;
     if (!position) return;
     mapRef.current?.animateCamera(
       {
@@ -278,7 +279,7 @@ export default function TrackBusScreen({ navigation, route }: Props) {
       },
       { duration: 700 },
     );
-  }, [snapshot?.current_position?.latitude, snapshot?.current_position?.longitude]);
+  }, [currentPosition]);
 
   const routeCoordinates = useMemo(
     () => (snapshot?.stops ?? [])

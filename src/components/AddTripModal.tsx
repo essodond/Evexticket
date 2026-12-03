@@ -1,13 +1,36 @@
 import React, { useState, useEffect } from 'react';
 import { X, MapPin, Clock, DollarSign, Bus, AlertCircle, CheckCircle } from 'lucide-react';
-import apiService from '../services/api';
+import apiService, { ApiId, ScheduledTrip, Trip } from '../services/api';
 import { City, Company } from '../types';
+
+interface TripStopForm {
+  id?: ApiId;
+  city: ApiId | '';
+  sequence: number;
+  segment_price: number | null;
+}
+
+export interface EditableTrip extends Partial<Trip> {
+  companyId?: ApiId;
+  departureCity?: ApiId;
+  arrivalCity?: ApiId;
+  departureTime?: string;
+  arrivalTime?: string;
+  busType?: string;
+  isActive?: boolean;
+  date?: string;
+  scheduled_trip_id?: ApiId;
+  trip_id?: ApiId;
+  trip?: ApiId | Partial<Trip>;
+  trip_info?: Partial<Trip> & { stops?: TripStopForm[] };
+  stops?: TripStopForm[];
+}
 
 interface AddTripModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (trip: any) => void;
-  editingTrip: any;
+  onSave: (trip: Trip | ScheduledTrip | EditableTrip) => void;
+  editingTrip?: EditableTrip | null;
   companyId?: string | number;
   companies?: Company[];
   cities?: City[];
@@ -47,11 +70,10 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
     busType: editingTrip?.busType || 'Standard',
     capacity: editingTrip?.capacity || 50,
     isActive: editingTrip?.isActive ?? true,
-    date: (editingTrip as any)?.date || ''
+    date: editingTrip?.date || ''
   });
 
-  // Stops state: array of { id?, city, sequence, segment_price }
-  const [stops, setStops] = useState<Array<any>>([]);
+  const [stops, setStops] = useState<TripStopForm[]>([]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
@@ -72,19 +94,23 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
 
   useEffect(() => {
     if (editingTrip) {
-      const sourceTrip = (editingTrip as any).trip_info || (editingTrip as any).trip || editingTrip;
-      const resolveEditingCity = (value: any) => {
-        if (value && typeof value === 'object') return value.id ?? value.pk ?? '';
+      const nestedTrip = typeof editingTrip.trip === 'object' ? editingTrip.trip : null;
+      const sourceTrip = editingTrip.trip_info || nestedTrip || editingTrip;
+      const resolveEditingCity = (value: unknown): ApiId | '' => {
+        if (value && typeof value === 'object') {
+          if ('id' in value && typeof value.id !== 'object') return value.id as ApiId;
+          if ('pk' in value && typeof value.pk !== 'object') return value.pk as ApiId;
+        }
         if (typeof value === 'string' && !/^\d+$/.test(value)) {
           const city = propCities?.find(
-            (candidate: any) => candidate.name?.toLowerCase() === value.toLowerCase(),
+            (candidate) => candidate.name?.toLowerCase() === value.toLowerCase(),
           );
           return city?.id ?? value;
         }
-        return value ?? '';
+        return typeof value === 'string' || typeof value === 'number' ? value : '';
       };
       setFormData({
-        companyId: sourceTrip.company ?? (editingTrip as any).companyId ?? companyId,
+        companyId: sourceTrip.company ?? editingTrip.companyId ?? companyId,
         departureCity: resolveEditingCity(sourceTrip.departure_city ?? sourceTrip.departureCity),
         arrivalCity: resolveEditingCity(sourceTrip.arrival_city ?? sourceTrip.arrivalCity),
         departureTime: sourceTrip.departure_time ?? sourceTrip.departureTime ?? '',
@@ -93,15 +119,15 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
         duration: sourceTrip.duration ?? 0,
         busType: sourceTrip.bus_type ?? sourceTrip.busType ?? 'Standard',
         capacity: sourceTrip.capacity ?? 50,
-        isActive: (editingTrip as any).is_active ?? sourceTrip.is_active ?? true,
-        date: (editingTrip as any).date ?? ''
+        isActive: editingTrip.is_active ?? sourceTrip.is_active ?? true,
+        date: editingTrip.date ?? ''
       });
       // load stops if provided on editingTrip
-      const providedStops = (editingTrip as any).stops || (editingTrip as any).trip_info?.stops || [];
+      const providedStops = editingTrip.stops || editingTrip.trip_info?.stops || [];
       if (providedStops && Array.isArray(providedStops)) {
-        setStops(providedStops.map((s: any, idx: number) => ({
+        setStops(providedStops.map((s, idx) => ({
           id: s.id,
-          city: s.city || s.city_id || s.cityId || s.cityId,
+          city: s.city,
           sequence: s.sequence ?? idx,
           segment_price: s.segment_price != null ? Number(s.segment_price) : null
         })));
@@ -135,7 +161,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
-    const parsedValue: any = (type === 'checkbox')
+    const parsedValue: string | number | boolean = (type === 'checkbox')
       ? (e.target as HTMLInputElement).checked
       : (e.target as HTMLSelectElement).tagName === 'SELECT' && name.match(/City/i)
         // CockroachDB generates 64-bit IDs. Keep select values as strings because
@@ -172,7 +198,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
     setStops(prev => [...prev, { city: '', sequence: nextSeq, segment_price: null }]);
   };
 
-  const updateStop = (index: number, patch: Partial<any>) => {
+  const updateStop = (index: number, patch: Partial<TripStopForm>) => {
     setStops(prev => prev.map((s, i) => i === index ? { ...s, ...patch } : s));
   };
 
@@ -269,13 +295,13 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
     setIsLoading(true);
     
     // Préparer payload normalisé attendu par l'API (durée en minutes)
-    const resolveTopCity = (value: any) => {
+    const resolveTopCity = (value: unknown): ApiId | null => {
       if (!value && value !== 0) return null;
       if (typeof value === 'number') return value;
       if (typeof value === 'string') {
         if (/^\d+$/.test(value)) return value;
         if (propCities && Array.isArray(propCities)) {
-          const found = propCities.find((c:any) => (c.name || '').toLowerCase() === value.toLowerCase() || String(c.id) === value);
+          const found = propCities.find((c) => (c.name || '').toLowerCase() === value.toLowerCase() || String(c.id) === value);
           if (found) return found.id;
         }
         return null;
@@ -283,10 +309,10 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
       return null;
     };
 
-    const payload: any = {
-      company: formData.companyId || companyId || null,
-      departure_city: resolveTopCity(formData.departureCity),
-      arrival_city: resolveTopCity(formData.arrivalCity),
+    const payload: Parameters<typeof apiService.createTrip>[0] = {
+      company: formData.companyId || companyId || '',
+      departure_city: resolveTopCity(formData.departureCity) ?? '',
+      arrival_city: resolveTopCity(formData.arrivalCity) ?? '',
       departure_time: formData.departureTime,
       arrival_time: formData.arrivalTime,
   // do not include date in Trip payload; dated runs are created server-side
@@ -299,7 +325,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
 
     // include stops if any
     if (stops && stops.length > 0) {
-      const resolveCityId = (value: any) => {
+      const resolveCityId = (value: unknown): ApiId | null => {
         // value may be: number, numeric-string, object with id, or city name string
         if (!value && value !== 0) return null;
         if (typeof value === 'number') return value;
@@ -307,19 +333,19 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
           if (/^\d+$/.test(value)) return value;
           // try to find matching city from propCities by exact or startsWith match
           if (propCities && Array.isArray(propCities)) {
-            const exact = propCities.find((c: any) => String(c.id) === value || (c.name || '').toLowerCase() === value.toLowerCase());
+            const exact = propCities.find((c) => String(c.id) === value || (c.name || '').toLowerCase() === value.toLowerCase());
             if (exact) return exact.id;
-            const starts = propCities.find((c: any) => (c.name || '').toLowerCase().startsWith(value.toLowerCase()));
+            const starts = propCities.find((c) => (c.name || '').toLowerCase().startsWith(value.toLowerCase()));
             if (starts) return starts.id;
             // try contains
-            const contains = propCities.find((c: any) => (c.name || '').toLowerCase().includes(value.toLowerCase()));
+            const contains = propCities.find((c) => (c.name || '').toLowerCase().includes(value.toLowerCase()));
             if (contains) return contains.id;
           }
           return null;
         }
         if (typeof value === 'object' && value !== null) {
-          if ('id' in value) return value.id;
-          if ('pk' in value) return value.pk;
+          if ('id' in value && typeof value.id !== 'object') return value.id as ApiId;
+          if ('pk' in value && typeof value.pk !== 'object') return value.pk as ApiId;
         }
         return null;
       };
@@ -343,67 +369,69 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
       setErrorMessage(null);
       // Determine if we are editing a ScheduledTrip
       const isScheduledEditing = editingTrip && (
-        (editingTrip as any).scheduled_trip_id
-        || (editingTrip as any).trip
-        || (editingTrip as any).trip_id
-        || (editingTrip as any).trip_info
+        editingTrip.scheduled_trip_id
+        || editingTrip.trip
+        || editingTrip.trip_id
+        || editingTrip.trip_info
       );
 
       if (editingTrip) {
         if (isScheduledEditing) {
           // editing a scheduled trip: first update the underlying Trip, then update the ScheduledTrip (date/is_active)
-          const scheduled = editingTrip as any;
+          const scheduled = editingTrip;
           const tripId = scheduled.trip || scheduled.trip_id || scheduled.trip_info?.id || scheduled.id;
           const scheduledId = scheduled.scheduled_trip_id || scheduled.id;
           const updatedTrip = await apiService.updateTrip(tripId, payload);
           // update scheduled trip metadata if date/isActive were changed
-          const scheduledPayload: any = {};
+          const scheduledPayload: Partial<ScheduledTrip> = {};
           if (formData.date) scheduledPayload.date = formData.date;
           scheduledPayload.is_active = Boolean(formData.isActive);
           try {
             const updatedScheduled = await apiService.updateScheduledTrip(scheduledId, scheduledPayload);
             setSuccessMessage('Trajet programmé modifié avec succès.');
-            onSave(updatedScheduled as any);
-          } catch (sErr) {
+            onSave(updatedScheduled);
+          } catch {
             // If scheduled update fails, still return the updated trip to the parent
             setSuccessMessage('Trajet mis à jour, mais la mise à jour du voyage programmé a échoué.');
-            onSave({ ...editingTrip, ...updatedTrip } as any);
+            onSave({ ...editingTrip, ...updatedTrip });
           }
         } else {
           // editing a plain Trip
-          const updated = await apiService.updateTrip((editingTrip as any).id, payload);
+          const updated = await apiService.updateTrip(editingTrip.id as ApiId, payload);
           setSuccessMessage('Trajet modifié avec succès.');
-          onSave({ ...editingTrip, ...updated } as any);
+          onSave({ ...editingTrip, ...updated });
         }
       } else {
         // creation
         // First create the Trip
-        // eslint-disable-next-line no-console
-        console.debug('Creating trip payload:', payload);
-        const createdTrip = await apiService.createTrip(payload as any);
+        const createdTrip = await apiService.createTrip(payload);
         if (formData.date) {
           // Create a ScheduledTrip for the selected date
           try {
-            const newScheduled = await apiService.createScheduledTrip({ trip: (createdTrip as any).id, date: formData.date, is_active: Boolean(formData.isActive) } as any);
+            const newScheduled = await apiService.createScheduledTrip({
+              trip: createdTrip.id,
+              date: formData.date,
+              is_active: Boolean(formData.isActive),
+            });
             setSuccessMessage('Trajet programmé créé avec succès.');
-            onSave(newScheduled as any);
-          } catch (sErr) {
+            onSave(newScheduled);
+          } catch {
             // If scheduled creation fails, still return the trip
             setSuccessMessage('Trajet créé, mais la création du voyage programmé a échoué.');
-            onSave(createdTrip as any);
+            onSave(createdTrip);
           }
         } else {
           setSuccessMessage('Trajet créé avec succès.');
-          onSave(createdTrip as any);
+          onSave(createdTrip);
         }
       }
       // close after short delay to show confirmation
       setTimeout(() => {
         setSuccessMessage(null);
       }, 3000);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Erreur lors de la sauvegarde du trajet:', error);
-      const msg = error?.message || (error?.data && JSON.stringify(error.data)) || 'Erreur inconnue';
+      const msg = error instanceof Error ? error.message : 'Erreur inconnue';
       setErrorMessage(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setIsLoading(false);
@@ -466,7 +494,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
                 }`}
               >
                 <option value="">Sélectionner une compagnie</option>
-                {propCompanies.map((company: any) => (
+                {propCompanies.map((company) => (
                   <option key={company.id} value={company.id}>{company.name}</option>
                 ))}
               </select>
@@ -496,7 +524,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
               >
                 <option value="">Sélectionner une ville</option>
                 {/* Use provided cities prop when available */}
-                { propCities && propCities.map((c: any) => (
+                { propCities && propCities.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   )) }
               </select>
@@ -524,7 +552,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
                 }`}
               >
                 <option value="">Sélectionner une ville</option>
-                { propCities && propCities.filter((c: any) => String(c.id) !== String(formData.departureCity)).map((c: any) => (
+                { propCities && propCities.filter((c) => String(c.id) !== String(formData.departureCity)).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   )) }
               </select>
@@ -735,7 +763,7 @@ const AddTripModal: React.FC<AddTripModalProps> = ({
                     <label className="text-sm text-gray-700">Ville</label>
                     <select value={s.city || ''} onChange={(e) => updateStop(idx, { city: e.target.value })} className="w-full px-2 py-2 border rounded">
                       <option value="">Sélectionner une ville</option>
-                      { propCities && propCities.map((c: any) => (
+                      { propCities && propCities.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       )) }
                     </select>

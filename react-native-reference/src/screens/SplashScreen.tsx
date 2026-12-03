@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS } from '../constants/colors';
 import { FONT_SIZES, FONT_WEIGHTS } from '../constants/fonts';
+import splashAnimation from '../../assets/splash-animation.mp4';
 
 export default function SplashScreen() {
   const videoScale = useSharedValue(0.94);
@@ -18,7 +19,7 @@ export default function SplashScreen() {
   const textOpacity = useSharedValue(0);
   const textTranslateY = useSharedValue(20);
 
-  const player = useVideoPlayer(require('../../assets/splash-animation.mp4'), (p) => {
+  const player = useVideoPlayer(splashAnimation, (p) => {
     p.loop = false;
     p.muted = false;
     p.volume = 1.0;
@@ -40,7 +41,7 @@ export default function SplashScreen() {
     // Texte : apparition avec slide up
     textOpacity.value = withDelay(800, withTiming(1, { duration: 600 }));
     textTranslateY.value = withDelay(800, withSpring(0, { damping: 14, stiffness: 80 }));
-  }, []);
+  }, [logoRotate, textOpacity, textTranslateY, videoOpacity, videoScale]);
 
   const videoAnimatedStyle = useAnimatedStyle(() => ({
     transform: [

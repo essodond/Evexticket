@@ -137,6 +137,7 @@ export interface PaymentData {
   qosReference?: string;
   paymentStatus?: string;
   amountTotal?: number;
+  qrPayload?: Record<string, string | number> | null;
   booking: { id: number | string; status?: string };
 }
 

@@ -44,7 +44,7 @@ export default function SwipeToHideCard({ storageKey, children }: Props) {
       containerStyle={styles.container}
       friction={2}
       rightThreshold={36}
-      dragOffsetFromRightEdge={18}
+      dragOffsetFromRight={-18}
       overshootLeft={false}
       overshootRight={false}
       renderRightActions={() => (

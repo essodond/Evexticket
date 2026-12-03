@@ -25,12 +25,10 @@ const PaymentPage: React.FC<PaymentPageProps> = ({ bookingData, onBack, onPaymen
       const [h, m] = timeStr.split(':');
       return `${h}:${m}`;
     }
-    try {
-      const d = new Date(timeStr);
-      if (!isNaN(d.getTime())) {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      }
-    } catch {}
+    const d = new Date(timeStr);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
     return String(timeStr);
   };
 
@@ -113,13 +111,19 @@ const PaymentPage: React.FC<PaymentPageProps> = ({ bookingData, onBack, onPaymen
         qosReference: initiated.reference_evex,
         paymentStatus: confirmed.statut,
         amountTotal: confirmed.montant_total,
+        qrPayload: confirmed.qr_payload,
         booking: {
           id: initiated.reference_evex,
           status: confirmed.statut,
         },
       });
-    } catch (error: any) {
-      const errMsg = error?.response?.data ? JSON.stringify(error.response.data) : (error?.message || 'Une erreur est survenue lors du paiement.');
+    } catch (error: unknown) {
+      const candidate = error && typeof error === 'object'
+        ? error as { response?: { data?: unknown }; message?: string }
+        : null;
+      const errMsg = candidate?.response?.data
+        ? JSON.stringify(candidate.response.data)
+        : candidate?.message || 'Une erreur est survenue lors du paiement.';
       setApiError(errMsg);
     } finally {
       setLoading(false);

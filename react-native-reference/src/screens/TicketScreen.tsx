@@ -18,24 +18,53 @@ import {
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import ViewShot, { captureRef } from 'react-native-view-shot';
+import ViewShot, { captureRef, ViewShotRef } from 'react-native-view-shot';
 import Button from '../components/Button';
 import ScreenHeader from '../components/ScreenHeader';
 import { COLORS } from '../constants/colors';
 import { FONT_SIZES, FONT_WEIGHTS } from '../constants/fonts';
-import { RootStackParamList } from '../types';
+import { RootStackParamList, Trip } from '../types';
 import { findDepartureStation } from '../utils/station';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Ticket'>;
 
+type TicketTripInfo = Partial<Trip['trip_info']> & { company_logo_url?: string };
+type TicketDisplayData = Omit<Partial<Trip>, 'trip_info'> & {
+  trip_info?: TicketTripInfo;
+  trip_details?: TicketTripInfo;
+  ticket_reference?: string;
+  reference?: string;
+  booking_id?: string | number;
+  passenger_full_name?: string;
+  passenger_name?: string;
+  client_name?: string;
+  seat?: string | number;
+  company_name?: string;
+  company_id?: string | number;
+  trip_company_id?: string | number;
+  company?: string | number;
+  company_logo?: string;
+  departure_city_name?: string;
+  arrival_city_name?: string;
+  from?: string;
+  to?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  departure?: string;
+  arrival?: string;
+  scheduled_trip_date?: string;
+  travel_date?: string;
+  qr_payload?: Record<string, string | number> | null;
+};
+
 export default function TicketScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { trip } = route.params;
-  const viewShotRef = useRef<any>(null);
+  const viewShotRef = useRef<ViewShotRef | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const { width } = useWindowDimensions();
 
-  const ticketData = trip as any;
+  const ticketData = trip as unknown as TicketDisplayData;
   const tripInfo = ticketData.trip_info || ticketData.trip_details || {};
   const rawReference =
     ticketData.ticket_reference ||
@@ -50,7 +79,9 @@ export default function TicketScreen({ navigation, route }: Props) {
     ticketData.client_name ||
     'Voyageur EVEX';
   const seatNumber = String(ticketData.seat_number || ticketData.seat || '?');
-  const companyName = tripInfo.company_name || ticketData.company_name || ticketData.company || 'Compagnie EVEX';
+  const companyName = String(
+    tripInfo.company_name || ticketData.company_name || ticketData.company || 'Compagnie EVEX',
+  );
   const companyLogo = tripInfo.company_logo || tripInfo.company_logo_url || ticketData.company_logo || null;
   const fromCity = tripInfo.departure_city_name || ticketData.departure_city_name || ticketData.from || 'Départ';
   const toCity = tripInfo.arrival_city_name || ticketData.arrival_city_name || ticketData.to || 'Arrivée';

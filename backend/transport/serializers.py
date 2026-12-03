@@ -3,7 +3,7 @@ from django.db import transaction
 from rest_framework import serializers
 from decimal import Decimal
 import uuid
-from rest_framework.authtoken.models import Token
+from togotrans_api.authentication import get_or_create_active_token
 
 
 from rest_framework import serializers
@@ -143,7 +143,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             profile.save()
         except Exception:
             pass
-        token, created = Token.objects.get_or_create(user=user)
+        token = get_or_create_active_token(user)
         user.token = token.key
         return user
 

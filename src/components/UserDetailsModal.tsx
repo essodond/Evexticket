@@ -1,20 +1,29 @@
 import React, { useState } from 'react';
 
+export interface UserDetails {
+  id: string | number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone_number: string;
+  isActive: boolean;
+}
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  user: any | null;
-  onSave?: (user: any) => void;
+  user: UserDetails | null;
+  onSave?: (user: UserDetails) => void;
 }
 
 const UserDetailsModal: React.FC<Props> = ({ isOpen, onClose, user, onSave }) => {
-  const [form, setForm] = useState<any>(user || {});
+  const [form, setForm] = useState<UserDetails | null>(user);
 
   React.useEffect(() => {
-    setForm(user || {});
+    setForm(user);
   }, [user]);
 
-  if (!isOpen || !user) return null;
+  if (!isOpen || !user || !form) return null;
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">

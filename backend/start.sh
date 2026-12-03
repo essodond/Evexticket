@@ -4,4 +4,4 @@ set -o errexit
 
 echo "=== STARTING SERVER ==="
 echo "Starting Gunicorn..."
-exec gunicorn togotrans_api.wsgi:application --bind 0.0.0.0:$PORT
+exec gunicorn togotrans_api.wsgi:application --bind 0.0.0.0:${PORT:-8000}

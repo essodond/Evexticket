@@ -37,13 +37,14 @@ Clique sur le Web Service, puis "Variables" et ajoute :
 DEBUG=False
 ALLOWED_HOSTS=your-app.railway.app,yourdomain.com
 SECRET_KEY=[Génère avec: python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"]
-CORS_ALLOW_ALL=True
+CORS_ALLOW_ALL=False
+CORS_ALLOWED_ORIGINS=https://evex-tg.com,https://www.evex-tg.com
 CORS_EXTRA_ORIGINS=http://localhost:5173,https://yourdomain.com
 QOSPAY_CALLBACK_URL=https://your-app.railway.app/api/payments/webhook/
 QOSPAY_BASE_URL=https://api.qosic.net
 QOSPAY_CLIENT_ID=USR01
 QOSPAY_USERNAME=USR01
-QOSPAY_PASSWORD=YG739G5XFVPYYV4ADJVW
+QOSPAY_PASSWORD=[secret-fourni-par-qospay-dans-le-coffre]
 ```
 
 ## 5️⃣  DÉPLOYER

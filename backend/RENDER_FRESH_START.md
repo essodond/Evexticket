@@ -61,11 +61,9 @@ Dans "Environment Variables", ajoute:
 DATABASE_URL = [colle l'URL de l'étape 3]
 SECRET_KEY = [clique "Generate"]
 DEBUG = False
-CORS_ALLOW_ALL = True
+CORS_ALLOW_ALL = False
+CORS_ALLOWED_ORIGINS = https://evex-tg.com,https://www.evex-tg.com
 ALLOWED_HOSTS = evexticket-api.onrender.com,yourdomain.com
-DJANGO_SUPERUSER_USERNAME = admin
-DJANGO_SUPERUSER_PASSWORD = [choose a strong password]
-DJANGO_SUPERUSER_EMAIL = admin@evexticket.com
 ```
 
 ### ÉTAPE 6: Créer et attendre (5 min)
@@ -95,13 +93,14 @@ Une fois "Live" (vert), teste:
 DATABASE_URL       ← Générée par Render (PostgreSQL)
 SECRET_KEY         ← Clique "Generate"
 DEBUG              = False
-CORS_ALLOW_ALL     = True
+CORS_ALLOW_ALL     = False
+CORS_ALLOWED_ORIGINS = https://evex-tg.com,https://www.evex-tg.com
 ALLOWED_HOSTS      = evexticket-api.onrender.com
 QOSPAY_CALLBACK_URL = https://evexticket-api.onrender.com/api/payments/webhook/
 QOSPAY_BASE_URL    = https://api.qosic.net
 QOSPAY_CLIENT_ID   = USR01
 QOSPAY_USERNAME    = USR01
-QOSPAY_PASSWORD    = YG739G5XFVPYYV4ADJVW
+QOSPAY_PASSWORD    = [secret-fourni-par-qospay-dans-le-coffre]
 ```
 
 ---

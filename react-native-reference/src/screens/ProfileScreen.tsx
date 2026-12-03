@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,6 +9,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  DimensionValue,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/Button';
@@ -18,11 +18,11 @@ import { COLORS } from '../constants/colors';
 import { FONT_SIZES, FONT_WEIGHTS } from '../constants/fonts';
 import { useAuth } from '../contexts/AuthContext';
 import { getLoyaltySummary } from '../services/api';
-import { LoyaltySummary, RootStackParamList } from '../types';
+import { LoyaltySummary, MainTabScreenProps } from '../types';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'MainTabs'>;
+type Props = MainTabScreenProps<'Profile'>;
 
-const menuItems = [
+const menuItems: Array<{ icon: React.ComponentProps<typeof Ionicons>['name']; label: string }> = [
   { icon: 'person-outline', label: 'Informations personnelles' },
   { icon: 'settings-outline', label: 'Paramètres' },
   { icon: 'help-circle-outline', label: 'Aide & Support' },
@@ -109,7 +109,7 @@ export default function ProfileScreen({ navigation }: Props) {
               <View
                 style={[
                   styles.xpProgressFill,
-                  { width: `${loyalty?.level.progress_percent ?? 0}%` as any },
+                  { width: `${loyalty?.level.progress_percent ?? 0}%` as DimensionValue },
                 ]}
               />
             </View>
@@ -176,7 +176,7 @@ export default function ProfileScreen({ navigation }: Props) {
                   onPress={() => Alert.alert(item.label, 'Fonctionnalité à venir...')}
                 >
                   <View style={styles.menuIcon}>
-                    <Ionicons name={item.icon as any} size={20} color={COLORS.text} />
+                    <Ionicons name={item.icon} size={20} color={COLORS.text} />
                   </View>
                   <Text style={styles.menuLabel}>{item.label}</Text>
                   <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />

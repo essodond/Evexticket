@@ -1,47 +1,117 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import apiService, { City } from '../services/api';
-import { Company as TCompany, Trip as TTrip, User as TUser } from '../types';
+import React, { useEffect, useState } from 'react';
+import apiService, { DashboardStats, ScheduledTrip, Trip as ApiTrip, User as ApiUser } from '../services/api';
 import { useCities } from '../hooks/useApi';
 import { useAuth } from '../contexts/AuthContext';
-import { Edit, Trash2, Users, Download, Bus, BarChart3, FileText, Eye, Building, Lock, TrendingUp, DollarSign, Calendar, RefreshCw, ChevronLeft, ChevronRight, Search, Bell, Settings } from 'lucide-react';
-import AddCompanyModal from './AddCompanyModal';
-import AddTripModal from './AddTripModal';
+import { Edit, Trash2, Users, Download, Bus, BarChart3, FileText, Eye, Building, Lock, TrendingUp, DollarSign, Calendar, ChevronLeft, ChevronRight, Search, Bell, Settings } from 'lucide-react';
+import AddCompanyModal, { CompanyFormCompany, CompanyFormPayload } from './AddCompanyModal';
+import AddTripModal, { EditableTrip } from './AddTripModal';
 import ExportTicketsModal from './ExportTicketsModal';
 import AdminCharts from './AdminCharts';
 import NotificationModal from './NotificationModal';
-import UserDetailsModal from './UserDetailsModal';
+import UserDetailsModal, { UserDetails } from './UserDetailsModal';
 import StatCard from './widgets/StatCard';
 
-type Company = TCompany;
-type Trip = TTrip;
-type User = TUser;
+type Company = CompanyFormCompany;
+
+interface Trip extends EditableTrip {
+  id: string;
+  companyId: string;
+  companyName: string;
+  departureCity: string;
+  departureCityName: string;
+  arrivalCity: string;
+  arrivalCityName: string;
+  departureTime: string;
+  arrivalTime: string;
+  price: number;
+  duration: number;
+  busType: string;
+  capacity: number;
+  isActive: boolean;
+}
+
+interface User extends UserDetails {
+  role: 'admin' | 'company' | 'user';
+  createdAt: string;
+}
+
+interface AdminStats extends DashboardStats {
+  users_change_pct?: number;
+  companies_change_pct?: number;
+  trips_change_pct?: number;
+  bookings_change_pct?: number;
+  revenue_today?: number;
+  revenue_today_pct?: number;
+  revenue_week_pct?: number;
+  revenue_month_pct?: number;
+  revenue_total_pct?: number;
+  users_spark?: number[];
+  companies_spark?: number[];
+  trips_spark?: number[];
+  bookings_spark?: number[];
+  revenue_today_spark?: number[];
+  revenue_week_spark?: number[];
+  revenue_month_spark?: number[];
+  revenue_total_spark?: number[];
+}
+
+interface NotificationData {
+  type: 'success' | 'error' | 'warning' | 'info';
+  title: string;
+  message: string;
+  confirmText?: string;
+  onConfirm?: () => void;
+}
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
+
+const toCompany = (company: Awaited<ReturnType<typeof apiService.getCompanies>>[number]): Company => ({
+  id: String(company.id),
+  name: company.name,
+  description: company.description || '',
+  address: company.address || '',
+  phone: company.phone || '',
+  email: company.email || '',
+  website: company.website || '',
+  logo: company.logo || '',
+  isActive: company.is_active,
+});
+
+const toTrip = (trip: ApiTrip | EditableTrip): Trip => ({
+  id: String(trip.id),
+  companyId: String(trip.company ?? trip.companyId ?? ''),
+  companyName: trip.company_name || '',
+  departureCity: String(trip.departure_city ?? trip.departureCity ?? ''),
+  departureCityName: trip.departure_city_name || String(trip.departure_city ?? trip.departureCity ?? ''),
+  arrivalCity: String(trip.arrival_city ?? trip.arrivalCity ?? ''),
+  arrivalCityName: trip.arrival_city_name || String(trip.arrival_city ?? trip.arrivalCity ?? ''),
+  departureTime: trip.departure_time || trip.departureTime || '',
+  arrivalTime: trip.arrival_time || trip.arrivalTime || '',
+  price: trip.price ?? 0,
+  duration: trip.duration ?? 0,
+  busType: trip.bus_type || trip.busType || 'Standard',
+  capacity: trip.capacity ?? 0,
+  isActive: trip.is_active ?? trip.isActive ?? true,
+});
+
+const toUser = (user: ApiUser): User => ({
+  id: String(user.id),
+  firstName: user.first_name || '',
+  lastName: user.last_name || '',
+  email: user.email || '',
+  phone_number: user.phone_number || '',
+  role: user.is_staff ? 'admin' : user.is_company_admin ? 'company' : 'user',
+  isActive: user.is_active ?? true,
+  createdAt: user.date_joined || user.created_at || '',
+});
 
 interface AdminDashboardProps {
   logoUrl?: string;
   siteTitle?: string;
 }
 
-const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
-  const { user } = useAuth();
-  
-  // Permission check: only admins can access this dashboard
-  if (!user?.is_staff && !user?.is_superuser) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 text-center max-w-md">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Lock className="w-8 h-8 text-red-600" />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Accès refusé</h1>
-          <p className="text-gray-600 mb-6">Vous n'avez pas les permissions pour accéder au tableau de bord administrateur.</p>
-          <a href="/" className="inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium">
-            Retour à l'accueil
-          </a>
-        </div>
-      </div>
-    );
-  }
-
+const AdminDashboardContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [showAddCompanyModal, setShowAddCompanyModal] = useState(false);
   const [showAddTripModal, setShowAddTripModal] = useState(false);
@@ -50,14 +120,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<AdminStats | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
 
-  const n1Cities = useMemo(() => ["Lomé", "Tsévié", "Aného", "Atakpamé", "Sokodé", "Kara", "Dapaong", "Mango"], []);
-  const filterN1Cities = useCallback((city: City) => n1Cities.includes(city.name), [n1Cities]);
   const { cities: apiCities } = useCities();
-  const n1ApiCities = useMemo(() => (apiCities || []).filter(filterN1Cities), [apiCities, filterN1Cities]);
 
   const [users, setUsers] = useState<User[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,7 +140,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
   const [tripToDelete, setTripToDelete] = useState<Trip | null>(null);
 
   const [showNotification, setShowNotification] = useState(false);
-  const [notificationData, setNotificationData] = useState<any>({ type: 'success', title: '', message: '' });
+  const [notificationData, setNotificationData] = useState<NotificationData>({ type: 'success', title: '', message: '' });
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,15 +157,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
           apiService.getTrips(),
         ]);
         if (!mounted) return;
-        setStats(s || {});
-        setCompanies(((comps as any[]) || []).map(c => ({ id: String(c.id), name: c.name, description: c.description || '', address: c.address || '', phone: c.phone || '', email: c.email || '', website: c.website || '', logo: c.logo || '', isActive: c.is_active, createdAt: c.created_at })));
-        setTrips(((tps as any[]) || []).map(t => ({ id: String(t.id), companyId: String(t.company), companyName: t.company_name || '', departureCity: String(t.departure_city), departureCityName: t.departure_city_name || String(t.departure_city), arrivalCity: String(t.arrival_city), arrivalCityName: t.arrival_city_name || String(t.arrival_city), departureTime: t.departure_time, arrivalTime: t.arrival_time, price: t.price, duration: t.duration, busType: t.bus_type, capacity: t.capacity, isActive: t.is_active })));
+        setStats(s);
+        setCompanies(comps.map(toCompany));
+        setTrips(tps.map(toTrip));
         // Charger les utilisateurs
-        let usersData: any[] = [];
+        let usersData: ApiUser[] = [];
         try { usersData = await apiService.getUsers(); } catch (e) { console.warn('Impossible de charger les utilisateurs:', e); usersData = []; }
         if (!mounted) return;
-        setUsers((usersData || []).map(u => ({ id: String(u.id), firstName: u.first_name || u.firstName || '', lastName: u.last_name || u.lastName || '', email: u.email || '', phone_number: u.phone_number || '', role: u.is_staff ? 'admin' : (u.is_company_admin ? 'company' : 'user'), isActive: u.is_active ?? true, createdAt: u.date_joined || u.created_at || '' })));
-      } catch (e: any) { console.error(e); if (mounted) setError(e?.message || 'Erreur de chargement'); }
+        setUsers(usersData.map(toUser));
+      } catch (error: unknown) { console.error(error); if (mounted) setError(errorMessage(error, 'Erreur de chargement')); }
       finally { if (mounted) setLoading(false); }
     };
     load();
@@ -106,18 +173,30 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
   }, []);
 
   // --- Handlers compagnies ---
-  const handleAddCompany = async (payload: any) => {
+  const handleAddCompany = async (payload: CompanyFormPayload) => {
+    const apiPayload = {
+      name: payload.name,
+      description: payload.description,
+      address: payload.address,
+      phone: payload.phone,
+      email: payload.email,
+      website: payload.website,
+      logo: payload.logo,
+      is_active: payload.isActive,
+      admin_email: payload.admin_email,
+      admin_password: payload.admin_password,
+    };
     try {
-      if (payload.id) {
-        const updated = await apiService.updateCompany(payload.id, payload);
-        setCompanies(prev => prev.map(c => c.id === String(updated.id) ? ({ ...c, name: updated.name, email: updated.email || c.email, phone: updated.phone || c.phone }) : c));
+      if (editingCompany) {
+        const updated = await apiService.updateCompany(editingCompany.id, apiPayload);
+        setCompanies(prev => prev.map(c => c.id === String(updated.id) ? toCompany(updated) : c));
         setNotificationData({ type: 'success', title: 'Modifié', message: 'La compagnie a été modifiée.' });
       } else {
-        const created = await apiService.createCompany(payload);
-        setCompanies(prev => [{ id: String(created.id), name: created.name, description: created.description || '', address: created.address || '', phone: created.phone || '', email: created.email || '', website: created.website || '', logo: created.logo || '', isActive: created.is_active, createdAt: created.created_at }, ...prev]);
+        const created = await apiService.createCompany(apiPayload);
+        setCompanies(prev => [toCompany(created), ...prev]);
         setNotificationData({ type: 'success', title: 'Créée', message: 'La compagnie a été créée.' });
       }
-    } catch (e: any) { setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Erreur' }); }
+    } catch (error: unknown) { setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Erreur') }); }
     setShowNotification(true); setShowAddCompanyModal(false); setEditingCompany(null);
   };
   const handleEditCompany = (c: Company) => { setEditingCompany(c); setShowAddCompanyModal(true); };
@@ -127,31 +206,16 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
     const prev = companies.slice();
     setCompanies(p => p.filter(x => x.id !== id));
     try { await apiService.deleteCompany(id); setNotificationData({ type: 'success', title: 'Supprimée', message: 'Compagnie supprimée.' }); }
-    catch (e: any) { setCompanies(prev); setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Impossible de supprimer.' }); }
+    catch (error: unknown) { setCompanies(prev); setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Impossible de supprimer.') }); }
     setShowNotification(true); setCompanyToDelete(null);
   };
 
   // --- Handlers trajets ---
-  const handleAddTrip = (savedTrip: any) => {
+  const handleAddTrip = (savedTrip: ApiTrip | ScheduledTrip | EditableTrip) => {
     // AddTripModal already persists the route. Treat onSave as a completion
     // callback so a platform admin never creates or updates the same route twice.
-    const trip = savedTrip?.trip_info || savedTrip;
-    const normalizedTrip = {
-      id: String(trip.id),
-      companyId: String(trip.company ?? trip.companyId ?? ''),
-      companyName: trip.company_name || trip.companyName || '',
-      departureCity: String(trip.departure_city ?? trip.departureCity ?? ''),
-      departureCityName: trip.departure_city_name || trip.departureCityName || String(trip.departure_city ?? trip.departureCity ?? ''),
-      arrivalCity: String(trip.arrival_city ?? trip.arrivalCity ?? ''),
-      arrivalCityName: trip.arrival_city_name || trip.arrivalCityName || String(trip.arrival_city ?? trip.arrivalCity ?? ''),
-      departureTime: trip.departure_time || trip.departureTime || '',
-      arrivalTime: trip.arrival_time || trip.arrivalTime || '',
-      price: trip.price,
-      duration: trip.duration,
-      busType: trip.bus_type || trip.busType || 'Standard',
-      capacity: trip.capacity,
-      isActive: trip.is_active ?? trip.isActive ?? true,
-    } as Trip;
+    const trip = 'trip_info' in savedTrip && savedTrip.trip_info ? savedTrip.trip_info : savedTrip;
+    const normalizedTrip = toTrip(trip);
     if (editingTrip) {
       setTrips(prev => prev.map(t => String(t.id) === String(editingTrip.id) ? normalizedTrip : t));
       setNotificationData({ type: 'success', title: 'Modifié', message: 'Trajet modifié.' });
@@ -165,22 +229,22 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
   const confirmDeleteTrip = async () => {
     if (!tripToDelete) return;
     try { await apiService.deleteTrip(tripToDelete.id); setTrips(prev => prev.filter(x => x.id !== tripToDelete.id)); setNotificationData({ type: 'success', title: 'Supprimé', message: 'Trajet supprimé.' }); }
-    catch (e: any) { setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Erreur' }); }
+    catch (error: unknown) { setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Erreur') }); }
     setShowNotification(true); setTripToDelete(null);
   };
 
   // --- Handlers utilisateurs ---
   const handleViewUser = (u: User) => { setSelectedUser(u); setShowUserDetails(true); };
   const handleEditUser = (u: User) => { setSelectedUser(u); setShowUserDetails(true); };
-  const handleSaveUserDetails = async (payload: any) => {
+  const handleSaveUserDetails = async (payload: UserDetails) => {
     try {
       const resp = await apiService.updateUser(payload.id, { first_name: payload.firstName, last_name: payload.lastName, email: payload.email, phone_number: payload.phone_number, is_active: payload.isActive });
       setUsers(prev => prev.map(u => u.id === String(resp.id) ? ({ ...u, firstName: resp.first_name, lastName: resp.last_name, email: resp.email, phone_number: resp.phone_number, isActive: resp.is_active }) : u));
       setNotificationData({ type: 'success', title: 'Enregistré', message: 'Utilisateur mis à jour.' }); setShowNotification(true); setShowUserDetails(false); setSelectedUser(null);
-    } catch (e: any) { setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Erreur' }); setShowNotification(true); }
+    } catch (error: unknown) { setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Erreur') }); setShowNotification(true); }
   };
   const handleToggleUserActive = async (u: User) => {
-    try { const updated = await apiService.updateUser(u.id, { is_active: !u.isActive }); setUsers(prev => prev.map(p => p.id === String(updated.id) ? ({ ...p, isActive: updated.is_active ?? p.isActive }) : p)); setNotificationData({ type: 'success', title: 'Statut changé', message: `Utilisateur ${updated.is_active ? 'activé' : 'désactivé'}` }); setShowNotification(true); } catch (e: any) { setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Erreur' }); setShowNotification(true); }
+    try { const updated = await apiService.updateUser(u.id, { is_active: !u.isActive }); setUsers(prev => prev.map(p => p.id === String(updated.id) ? ({ ...p, isActive: updated.is_active ?? p.isActive }) : p)); setNotificationData({ type: 'success', title: 'Statut changé', message: `Utilisateur ${updated.is_active ? 'activé' : 'désactivé'}` }); setShowNotification(true); } catch (error: unknown) { setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Erreur') }); setShowNotification(true); }
   };
   const handleDeleteUser = (u: User) => { setUserToConfirmDelete(u); };
   const confirmDeleteUser = async () => {
@@ -189,8 +253,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
     const prev = users.slice();
     setUsers(s => s.filter(x => x.id !== u.id));
     setUserToConfirmDelete(null);
+    setDeletingUserId(u.id);
     try { await apiService.deleteUser(u.id); setNotificationData({ type: 'success', title: 'Supprimé', message: 'Utilisateur supprimé.' }); }
-    catch (e: any) { setUsers(prev); setNotificationData({ type: 'error', title: 'Erreur', message: e?.message || 'Impossible de supprimer' }); }
+    catch (error: unknown) { setUsers(prev); setNotificationData({ type: 'error', title: 'Erreur', message: errorMessage(error, 'Impossible de supprimer') }); }
+    finally { setDeletingUserId(null); }
     setShowNotification(true);
   };
 
@@ -205,8 +271,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
     { id: 'settings', label: 'Paramètres', icon: Settings },
   ];
 
-  useEffect(() => { try { const params = new URLSearchParams(window.location.search); const t = params.get('tab'); if (t) setActiveTab(t); else { const saved = localStorage.getItem('admin_active_tab'); if (saved) setActiveTab(saved); } } catch (e) {} }, []);
-  useEffect(() => { try { const params = new URLSearchParams(window.location.search); if (activeTab) params.set('tab', activeTab); else params.delete('tab'); const newUrl = window.location.pathname + (Array.from(params.keys()).length ? `?${params.toString()}` : ''); window.history.replaceState(null, '', newUrl); localStorage.setItem('admin_active_tab', activeTab); } catch (e) {} }, [activeTab]);
+  useEffect(() => { try { const params = new URLSearchParams(window.location.search); const t = params.get('tab'); if (t) setActiveTab(t); else { const saved = localStorage.getItem('admin_active_tab'); if (saved) setActiveTab(saved); } } catch { /* Storage may be unavailable in private mode. */ } }, []);
+  useEffect(() => { try { const params = new URLSearchParams(window.location.search); if (activeTab) params.set('tab', activeTab); else params.delete('tab'); const newUrl = window.location.pathname + (Array.from(params.keys()).length ? `?${params.toString()}` : ''); window.history.replaceState(null, '', newUrl); localStorage.setItem('admin_active_tab', activeTab); } catch { /* Storage may be unavailable in private mode. */ } }, [activeTab]);
 
   // ============ RENDERERS ============
 
@@ -424,7 +490,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
                         <Bus className="w-5 h-5 text-violet-600" />
                       </div>
                       <div>
-                        <div className="font-semibold text-gray-900">{(t as any).departureCityName || t.departureCity} → {(t as any).arrivalCityName || t.arrivalCity}</div>
+                        <div className="font-semibold text-gray-900">{t.departureCityName || t.departureCity} → {t.arrivalCityName || t.arrivalCity}</div>
                         <div className="text-sm text-gray-500">{t.departureTime} - {t.arrivalTime} • {t.busType}</div>
                       </div>
                     </div>
@@ -612,7 +678,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
 
               <nav className="space-y-1">
                 {tabs.map((item) => {
-                  const Icon = item.icon as any;
+                  const Icon = item.icon;
                   const isActive = activeTab === item.id;
                   return (
                     <button
@@ -716,8 +782,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
       </div>
 
       {/* Modals */}
-      <AddCompanyModal isOpen={showAddCompanyModal} onClose={() => { setShowAddCompanyModal(false); setEditingCompany(null); }} onSave={handleAddCompany as any} editingCompany={editingCompany as any} />
-      <AddTripModal isOpen={showAddTripModal} onClose={() => { setShowAddTripModal(false); setEditingTrip(null); }} onSave={handleAddTrip as any} editingTrip={editingTrip as any} companies={companies as any} cities={apiCities as any} requireDate={false} />
+      <AddCompanyModal isOpen={showAddCompanyModal} onClose={() => { setShowAddCompanyModal(false); setEditingCompany(null); }} onSave={handleAddCompany} editingCompany={editingCompany} />
+      <AddTripModal isOpen={showAddTripModal} onClose={() => { setShowAddTripModal(false); setEditingTrip(null); }} onSave={handleAddTrip} editingTrip={editingTrip} companies={companies} cities={apiCities} requireDate={false} />
       <ExportTicketsModal isOpen={showExportModal} onClose={() => setShowExportModal(false)} onExport={() => {}} />
 
       {/* Confirmation dialogs */}
@@ -762,6 +828,29 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (_props) => {
 
       <NotificationModal isOpen={showNotification} onClose={() => setShowNotification(false)} type={notificationData.type} title={notificationData.title} message={notificationData.message} confirmText={notificationData.confirmText} onConfirm={notificationData.onConfirm} />
       <UserDetailsModal isOpen={showUserDetails} onClose={() => { setShowUserDetails(false); setSelectedUser(null); }} user={selectedUser} onSave={handleSaveUserDetails} />
+    </div>
+  );
+};
+
+const AdminDashboard: React.FC<AdminDashboardProps> = () => {
+  const { user } = useAuth();
+
+  if (user?.is_staff || user?.is_superuser) {
+    return <AdminDashboardContent />;
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-lg p-8 text-center max-w-md">
+        <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <Lock className="w-8 h-8 text-red-600" />
+        </div>
+        <h1 className="text-2xl font-bold text-gray-900 mb-2">Accès refusé</h1>
+        <p className="text-gray-600 mb-6">Vous n'avez pas les permissions pour accéder au tableau de bord administrateur.</p>
+        <a href="/" className="inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium">
+          Retour à l'accueil
+        </a>
+      </div>
     </div>
   );
 };

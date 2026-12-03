@@ -4,7 +4,7 @@ const expoApiBaseUrl =
   Constants.expoConfig?.extra?.EXPO_PUBLIC_API_BASE_URL ||
   Constants.manifest?.extra?.EXPO_PUBLIC_API_BASE_URL;
 const API_BASE_URL =
-  expoApiBaseUrl || process.env.EXPO_PUBLIC_API_BASE_URL || process.env.API_BASE_URL || 'https://api.evex-tg.com/api';
+  expoApiBaseUrl || process.env.EXPO_PUBLIC_API_BASE_URL || process.env.API_BASE_URL || 'https://api.evex-tg.com/api/v1';
 
 function normalizeOperator(method) {
   const value = String(method || '').trim().toLowerCase();

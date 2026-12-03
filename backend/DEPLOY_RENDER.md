@@ -59,11 +59,9 @@ git push -u origin main
 | `DATABASE_URL` | *(colle l'Internal Database URL de l'étape 2)* |
 | `SECRET_KEY` | *(clique "Generate" pour une clé aléatoire)* |
 | `DEBUG` | `False` |
-| `CORS_ALLOW_ALL` | `True` |
+| `CORS_ALLOW_ALL` | `False` |
+| `CORS_ALLOWED_ORIGINS` | `https://evex-tg.com,https://www.evex-tg.com` |
 | `PYTHON_VERSION` | `3.12.3` |
-| `DJANGO_SUPERUSER_USERNAME` | `admin` |
-| `DJANGO_SUPERUSER_PASSWORD` | *(ton mot de passe admin)* |
-| `DJANGO_SUPERUSER_EMAIL` | `admin@evexticket.com` |
 
 5. Clique **"Create Web Service"**
 
@@ -154,7 +152,7 @@ Chaque `git push` sur la branche `main` déclenche automatiquement un nouveau d�
 - `build.sh` — Script de build pour Render
 - `render.yaml` — Configuration Infrastructure as Code (optionnel)
 - `runtime.txt` — Version de Python
-- `create_superuser.py` — Création auto du superuser
+- `create_superuser.py` — Bootstrap administrateur manuel, désactivé par défaut
 - `.env.example` — Documentation des variables d'environnement
 
 ---
@@ -171,7 +169,7 @@ python manage.py migrate --run-syncdb
 ```
 
 ### Erreur CORS
-→ Vérifie que `CORS_ALLOW_ALL=True` est dans les variables d'environnement
+→ Vérifie que `CORS_ALLOW_ALL=False` et que l'origine HTTPS du client figure dans `CORS_ALLOWED_ORIGINS`
 
 ### Erreur "Disallowed Host"
 → Vérifie que `RENDER_EXTERNAL_HOSTNAME` est bien détecté (c'est automatique sur Render)

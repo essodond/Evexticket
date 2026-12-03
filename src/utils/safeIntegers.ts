@@ -1,5 +1,3 @@
-const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
-
 /**
  * Reject integer values that have already lost precision in JavaScript.
  * CockroachDB IDs must cross the JSON boundary as strings once they exceed

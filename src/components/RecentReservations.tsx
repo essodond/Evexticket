@@ -1,6 +1,20 @@
 import React from 'react';
 
-const RecentReservations: React.FC<{ reservations?: any[] }> = ({ reservations = [] }) => (
+interface RecentReservation {
+  id?: string | number;
+  trip_details?: { departure_city_name?: string; arrival_city_name?: string };
+  route?: string;
+  source?: string;
+  booking_date?: string;
+  created_at?: string;
+  travel_date?: string;
+  status?: string;
+  client_name?: string;
+  passenger_name?: string;
+  name?: string;
+}
+
+const RecentReservations: React.FC<{ reservations?: RecentReservation[] }> = ({ reservations = [] }) => (
   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <h3 className="text-sm font-semibold text-slate-900">Ventes récentes</h3>
     <p className="mt-1 text-xs text-slate-500">Réservations mobiles et ventes guichet.</p>

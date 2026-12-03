@@ -25,9 +25,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'lucide-react': ['lucide-react']
-        }
+        manualChunks: (id) => id.includes('/node_modules/lucide-react/') ? 'lucide-react' : undefined,
       }
     }
   },

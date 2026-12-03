@@ -1,5 +1,3 @@
-const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
-
 export const assertNoUnsafeIntegers = (
   value: unknown,
   context: 'requête' | 'réponse',

@@ -7,6 +7,8 @@ import {
   FlatList,
   Modal,
   TouchableWithoutFeedback,
+  StyleProp,
+  ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
@@ -25,7 +27,7 @@ interface SelectProps {
   onValueChange: (value: string) => void;
   options: Option[];
   leftIcon?: React.ReactNode;
-  containerStyle?: any;
+  containerStyle?: StyleProp<ViewStyle>;
   /** Remplace le déclencheur par défaut (boîte avec bordure) par un rendu personnalisé. */
   renderTrigger?: (params: { displayValue: string; openModal: () => void }) => React.ReactNode;
 }

@@ -11,12 +11,12 @@ import {
   Modal,
   TouchableWithoutFeedback,
   FlatList,
+  ScrollViewInstance,
 } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { RootStackParamList, Trip } from '../types';
+import { MainTabScreenProps, Trip } from '../types';
 import { COLORS } from '../constants/colors';
 import { FONT_SIZES, FONT_WEIGHTS } from '../constants/fonts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,7 +38,7 @@ import FloatingTravelAssistant, {
 import { useAuth } from '../contexts/AuthContext';
 import { detectCurrentDepartureCity } from '../services/location';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'MainTabs'>;
+type Props = MainTabScreenProps<'Home'>;
 
 const formatLocalDate = (value: Date) => {
   const year = value.getFullYear();
@@ -78,7 +78,7 @@ export default function HomeConnectedScreen({ navigation }: Props) {
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const locationRequestStarted = useRef(false);
   const assistantRef = useRef<FloatingTravelAssistantHandle>(null);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const tripsSectionY = useRef(0);
   const dragStartY = useRef<number | null>(null);
 
@@ -207,7 +207,7 @@ export default function HomeConnectedScreen({ navigation }: Props) {
     fetchAndFilterTrips();
   }, [fetchAndFilterTrips]);
 
-  const onDateChange = (event: any, selectedDate?: Date) => {
+  const onDateChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
     setShowDatePicker(Platform.OS === 'ios');
     if(selectedDate) {
       setDate(selectedDate);

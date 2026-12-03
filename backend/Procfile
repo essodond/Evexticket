@@ -1,2 +1,4 @@
 web: gunicorn togotrans_api.wsgi:application --bind 0.0.0.0:$PORT
-release: python manage.py migrate --no-input && python create_superuser.py
+release: python manage.py migrate --no-input
+worker: celery -A togotrans_api worker --loglevel=INFO
+beat: celery -A togotrans_api beat --loglevel=INFO

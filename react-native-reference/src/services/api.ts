@@ -4,7 +4,6 @@ import {
   User,
   Trip,
   TripStop,
-  BoardingZone,
   LoyaltySummary,
   TrackingSnapshot,
   ManageableTrackingTrip,
@@ -13,7 +12,6 @@ import {
   SafetyIncidentAlert,
   SafetyIncidentReportPayload,
 } from '../types';
-import { Platform, NativeModules } from 'react-native';
 import { assertJsonBodyHasNoUnsafeIntegers, assertNoUnsafeIntegers } from '../utils/safeIntegers';
 
 export interface LoginData {
@@ -35,15 +33,32 @@ export interface AuthResponse {
   token: string;
 }
 
-interface TripsResponse {
-  trips: Trip[];
-}
-
 interface SearchTripsParams {
   departure_city?: string;
   arrival_city?: string;
   departure_date?: string;
 }
+
+type JsonRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const extractList = <T>(value: unknown, keys = ['results', 'data']): T[] | null => {
+  if (Array.isArray(value)) return value as T[];
+  if (!isRecord(value)) return null;
+  for (const key of keys) {
+    if (Array.isArray(value[key])) return value[key] as T[];
+  }
+  return null;
+};
+
+const configExtra: unknown = Constants.expoConfig?.extra;
+const manifest: unknown = Constants.manifest;
+const manifestExtra: unknown = isRecord(manifest) ? manifest.extra : undefined;
+const extraValue = (key: string): unknown =>
+  (isRecord(configExtra) ? configExtra[key] : undefined)
+  ?? (isRecord(manifestExtra) ? manifestExtra[key] : undefined);
 /*
 const expoApiBaseUrl =
   (Constants.expoConfig?.extra as any)?.EXPO_PUBLIC_API_BASE_URL ||
@@ -61,17 +76,16 @@ const API_BASE_URL = (() => {
 */
 const resolveApiBase = () => {
   // Expo/React Native: prefer build-time extra or env vars
-  const expoExtra = (Constants.expoConfig?.extra as any)?.EXPO_PUBLIC_API_BASE_URL || (Constants.manifest as any)?.extra?.EXPO_PUBLIC_API_BASE_URL;
+  const expoExtra = extraValue('EXPO_PUBLIC_API_BASE_URL');
   const nodeEnv = process.env.EXPO_PUBLIC_API_BASE_URL || process.env.API_BASE_URL;
   const raw = expoExtra || nodeEnv;
   if (raw) {
     const clean = String(raw).trim().replace(/\/$/, '');
-    return clean.endsWith('/api') ? clean : `${clean}/api`;
+    return /\/api(?:\/v\d+)?$/.test(clean) ? clean : `${clean}/api/v1`;
   }
-  return 'https://api.evex-tg.com/api';
+  return 'https://api.evex-tg.com/api/v1';
 };
 const API_BASE_URL = resolveApiBase();
-console.log('API_BASE_URL utilisée:', API_BASE_URL);
 const TIMEOUT = 60000; // 60s pour gérer les cold starts Render (30s+ de démarrage)
 
 export class ApiError extends Error {
@@ -87,8 +101,7 @@ export class ApiError extends Error {
 }
 
 const mobilePaymentsFlag =
-  (Constants.expoConfig?.extra as any)?.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ??
-  (Constants.manifest as any)?.extra?.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ??
+  extraValue('EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED') ??
   process.env.EXPO_PUBLIC_MOBILE_PAYMENTS_ENABLED ??
   'false';
 
@@ -98,10 +111,10 @@ export const MOBILE_PAYMENTS_ENABLED = ['1', 'true', 'yes'].includes(
 );
 export const SIMULATE_QOS_PAYMENTS = !MOBILE_PAYMENTS_ENABLED;
 
-async function handleResponse(response: Response) {
+async function handleResponse<T>(response: Response): Promise<T> {
   const contentType = response.headers.get('content-type');
   const isJson = contentType && contentType.includes('application/json');
-  let data;
+  let data: unknown;
 
   try {
     data = isJson ? await response.json() : await response.text();
@@ -115,26 +128,25 @@ async function handleResponse(response: Response) {
   }
 
   if (!response.ok) {
-    console.error('🚨 handleResponse - Erreur de réponse:', {
+    const log = [401, 403].includes(response.status) ? console.warn : console.error;
+    log('Réponse API refusée:', {
       status: response.status,
       statusText: response.statusText,
       contentType: contentType
     });
 
-    if (isJson && data) {
-      if (data.detail) {
+    if (isJson && isRecord(data)) {
+      if (typeof data.detail === 'string') {
         throw new ApiError(data.detail, response.status, data);
       }
-      if (data.message) {
+      if (typeof data.message === 'string') {
         throw new ApiError(data.message, response.status, data);
       }
-      if (typeof data === 'object') {
-        const firstError = Object.values(data)[0];
-        if (Array.isArray(firstError) && firstError[0]) {
-          throw new ApiError(String(firstError[0]), response.status, data);
-        } else if (typeof firstError === 'string') {
-          throw new ApiError(firstError, response.status, data);
-        }
+      const firstError = Object.values(data)[0];
+      if (Array.isArray(firstError) && firstError[0]) {
+        throw new ApiError(String(firstError[0]), response.status, data);
+      } else if (typeof firstError === 'string') {
+        throw new ApiError(firstError, response.status, data);
       }
     }
 
@@ -142,7 +154,7 @@ async function handleResponse(response: Response) {
     throw new ApiError(errorMessage, response.status, data);
   }
 
-  return data;
+  return data as T;
 }
 
 async function fetchWithTimeout(
@@ -177,48 +189,38 @@ async function fetchWithTimeout(
 
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: RequestInit & { authenticated?: boolean } = {},
   timeoutMs = TIMEOUT,
 ): Promise<T> {
+  const { authenticated = true, ...fetchOptions } = options;
+  const token = authenticated ? await getToken() : null;
+  const primaryUrl = `${API_BASE_URL}${endpoint}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Token ${token}` } : {}),
+    ...fetchOptions.headers,
+  } as Record<string, string>;
+
+  if (__DEV__) console.log('🌐 API Request:', fetchOptions.method || 'GET', endpoint);
+
   try {
-    const token = await getToken();
-    const primaryUrl = `${API_BASE_URL}${endpoint}`;
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Token ${token}` } : {}),
-      ...options.headers,
-    } as Record<string, string>;
-
-    if (__DEV__) console.log('🌐 API Request:', options.method || 'GET', endpoint);
-
-    try {
-      const response = await fetchWithTimeout(primaryUrl, { ...options, headers }, timeoutMs);
-
-      // Log de la réponse
-      console.log('🌐 API Response:', {
-        url: primaryUrl,
-        status: response.status,
-        statusText: response.statusText
-      });
-
-      return await handleResponse(response);
-    } catch (primaryErr) {
-      console.error('❌ API Request Error:', primaryErr);
-      throw primaryErr;
-    }
+    const response = await fetchWithTimeout(primaryUrl, { ...fetchOptions, headers }, timeoutMs);
+    if (__DEV__) console.log('🌐 API Response:', response.status, endpoint);
+    return await handleResponse<T>(response);
   } catch (error) {
-    console.error('💥 Global API Error:', error);
-    if (error instanceof Error) {
-      throw error;
+    if (error instanceof ApiError && [401, 403].includes(error.status)) {
+      console.warn('Session refusée par l’API:', error.message);
+    } else {
+      console.error('Erreur de requête API:', error);
     }
-    throw new Error('Une erreur inattendue est survenue');
+    throw error;
   }
 }
 
 export async function login(data: LoginData): Promise<AuthResponse> {
   try {
     // For phone+pin: send phone and pin. For legacy email use email + password.
-    const payload: any = {};
+    const payload: { email?: string; password?: string; phone?: string; pin?: string; username?: string } = {};
     if (data.username && data.username.includes('@')) {
       payload.email = data.username;
       payload.password = data.password;
@@ -232,6 +234,7 @@ export async function login(data: LoginData): Promise<AuthResponse> {
     const response = await request<AuthResponse>('/login/', {
       method: 'POST',
       body: JSON.stringify(payload),
+      authenticated: false,
     });
     await setToken(response.token);
     return response;
@@ -244,7 +247,7 @@ export async function login(data: LoginData): Promise<AuthResponse> {
 export async function register(data: RegisterData): Promise<AuthResponse> {
   try {
     // New phone+pin registration payload. Email is optional.
-    const body: any = {
+    const body: RegisterData = {
       first_name: data.first_name,
       last_name: data.last_name,
       phone: data.phone,
@@ -252,16 +255,17 @@ export async function register(data: RegisterData): Promise<AuthResponse> {
     };
     if (data.email) body.email = data.email;
 
-    const response = await request<any>('/register/', {
+    const response = await request<Partial<AuthResponse> & Partial<User> & { token: string }>('/register/', {
       method: 'POST',
       body: JSON.stringify(body),
+      authenticated: false,
     });
 
     // Normalisation similaire au précédent
     let normalizedResponse: AuthResponse;
 
     if (response.user && response.token) {
-      normalizedResponse = response;
+      normalizedResponse = { token: response.token, user: response.user };
     } else if (response.token) {
       const { token, ...userData } = response;
       normalizedResponse = {
@@ -293,7 +297,9 @@ export async function getCurrentUser(): Promise<User> {
   try {
     return await request<User>('/me/');
   } catch (error) {
-    console.error('Erreur de récupération du profil:', error);
+    if (!(error instanceof ApiError && [401, 403].includes(error.status))) {
+      console.error('Erreur de récupération du profil:', error);
+    }
     throw error;
   }
 }
@@ -365,20 +371,9 @@ export async function getTrips(params?: SearchTripsParams): Promise<Trip[]> {
     const queryString = searchParams.toString();
     const endpoint = `/scheduled_trips/${queryString ? `?${queryString}` : ''}`;
 
-    const response = await request<any>(endpoint);
-    // Le backend peut renvoyer soit une liste brute, soit un objet
-    if (Array.isArray(response)) {
-      return response as Trip[];
-    }
-    if (response && Array.isArray(response.trips)) {
-      return response.trips as Trip[];
-    }
-    if (response && Array.isArray(response.results)) {
-      return response.results as Trip[];
-    }
-    if (response && Array.isArray(response.data)) {
-      return response.data as Trip[];
-    }
+    const response = await request<unknown>(endpoint, { authenticated: false });
+    const trips = extractList<Trip>(response, ['trips', 'results', 'data']);
+    if (trips) return trips;
     // Fallback: aucune forme reconnue
 
     throw new Error('Réponse inattendue du serveur pour la liste des trajets');
@@ -390,7 +385,7 @@ export async function getTrips(params?: SearchTripsParams): Promise<Trip[]> {
 
 export async function getTripDetails(tripId: string): Promise<Trip> {
   try {
-    const response = await request<Trip>(`/scheduled_trips/${tripId}/`);
+    const response = await request<Trip>(`/scheduled_trips/${tripId}/`, { authenticated: false });
     return response;
   } catch (error) {
     console.error(`Error fetching trip details for ${tripId}:`, error);
@@ -400,14 +395,9 @@ export async function getTripDetails(tripId: string): Promise<Trip> {
 
 export async function getTripStops(tripId: string): Promise<TripStop[]> {
   try {
-    const response = await request<TripStop[]>(`/scheduled_trips/${tripId}/stops/`);
-    // Gérer les formats de réponse du backend
-    if (Array.isArray(response)) {
-      return response as TripStop[];
-    }
-    if (response && Array.isArray((response as any).results)) {
-      return (response as any).results as TripStop[];
-    }
+    const response = await request<unknown>(`/scheduled_trips/${tripId}/stops/`, { authenticated: false });
+    const stops = extractList<TripStop>(response);
+    if (stops) return stops;
     throw new Error('Réponse inattendue du serveur pour la liste des arrêts');
   } catch (error) {
     console.error(`Erreur de récupération des arrêts pour le trajet ${tripId}:`, error);
@@ -426,7 +416,7 @@ export async function getSegmentPrice(
 ): Promise<SegmentPriceResponse> {
   try {
     const endpoint = `/scheduled_trips/${tripId}/price/?origin_stop_id=${originStopId}&destination_stop_id=${destinationStopId}`;
-    const response = await request<SegmentPriceResponse>(endpoint);
+    const response = await request<SegmentPriceResponse>(endpoint, { authenticated: false });
     return response;
   } catch (error) {
     console.error(
@@ -445,6 +435,25 @@ export interface BookingData {
   seat_number: string;
   origin_stop: string | number | null;
   destination_stop: string | number | null;
+}
+
+export interface MobileBooking {
+  id: ApiId;
+  reference?: string;
+  ticket_reference?: string;
+  passenger_full_name?: string;
+  passenger_name?: string;
+  scheduled_trip_date?: string;
+  travel_date?: string;
+  total_price?: number | string;
+  seat_number?: string;
+  status?: string;
+  scheduled_trip?: ApiId | null;
+  origin_stop?: ApiId | null;
+  destination_stop?: ApiId | null;
+  trip_details?: Partial<Trip['trip_info']>;
+  trip_info?: Partial<Trip['trip_info']>;
+  qr_payload?: Record<string, string | number> | null;
 }
 
 export type QosOperator = 'flooz' | 'tmoney';
@@ -484,9 +493,9 @@ export interface VerifyQosPaymentResponse {
   qr_payload: Record<string, string | number> | null;
 }
 
-export async function createBooking(data: BookingData): Promise<any> {
+export async function createBooking(data: BookingData): Promise<MobileBooking> {
   try {
-    const response = await request<any>('/bookings/', {
+    const response = await request<MobileBooking>('/bookings/', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -550,26 +559,16 @@ export async function verifyQosPayment(reference: string): Promise<VerifyQosPaym
   }
 }
 
-export async function getMyBookings(): Promise<any[]> {
+export async function getMyBookings(): Promise<MobileBooking[]> {
   try {
     console.log('📡 Appel API vers /my-bookings/');
-    const response = await request<any>('/my-bookings/', {
+    const response = await request<unknown>('/my-bookings/', {
       method: 'GET',
     });
 
     // Gérer les différents formats de réponse du backend
-    if (Array.isArray(response)) {
-      console.log('✅ Format: tableau direct');
-      return response;
-    }
-    if (response && Array.isArray(response.results)) {
-      console.log('✅ Format: objet avec results (pagination)');
-      return response.results;
-    }
-    if (response && Array.isArray(response.data)) {
-      console.log('✅ Format: objet avec data');
-      return response.data;
-    }
+    const bookings = extractList<MobileBooking>(response);
+    if (bookings) return bookings;
 
     throw new Error('Format de réponse inattendu pour /my-bookings/.');
   } catch (error) {
@@ -682,17 +681,9 @@ export interface SmartNotification {
 
 export async function getCities(): Promise<City[]> {
   try {
-    const response = await request<any>('/cities/');
-    // Gérer les formats de réponse du backend
-    if (Array.isArray(response)) {
-      return response as City[];
-    }
-    if (response && Array.isArray(response.results)) {
-      return response.results as City[];
-    }
-    if (response && Array.isArray(response.data)) {
-      return response.data as City[];
-    }
+    const response = await request<unknown>('/cities/', { authenticated: false });
+    const cities = extractList<City>(response);
+    if (cities) return cities;
     throw new Error('Réponse inattendue du serveur pour la liste des villes');
   } catch (error) {
     console.error('Erreur de récupération des villes:', error);
@@ -701,18 +692,14 @@ export async function getCities(): Promise<City[]> {
 }
 
 export async function getPartnerCompanies(): Promise<PartnerCompany[]> {
-  const response = await request<any>('/partners/');
-  if (Array.isArray(response)) return response as PartnerCompany[];
-  if (response && Array.isArray(response.results)) {
-    return response.results as PartnerCompany[];
-  }
-  return [];
+  const response = await request<unknown>('/partners/', { authenticated: false });
+  return extractList<PartnerCompany>(response) ?? [];
 }
 
 export async function getPartnerCompany(
   companyId: ApiId,
 ): Promise<PartnerCompany> {
-  return request<PartnerCompany>(`/partners/${companyId}/`);
+  return request<PartnerCompany>(`/partners/${companyId}/`, { authenticated: false });
 }
 
 export async function ratePartnerCompany(

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Building, MapPin, Phone, Mail, AlertCircle, CheckCircle } from 'lucide-react';
 
-interface Company {
+export interface CompanyFormCompany {
   id: string;
   name: string;
   description: string;
@@ -13,11 +13,16 @@ interface Company {
   isActive: boolean;
 }
 
+export interface CompanyFormPayload extends Omit<CompanyFormCompany, 'id'> {
+  admin_email?: string;
+  admin_password?: string;
+}
+
 interface AddCompanyModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (company: Omit<Company, 'id'>) => void;
-  editingCompany?: Company | null;
+  onSave: (company: CompanyFormPayload) => void;
+  editingCompany?: CompanyFormCompany | null;
 }
 
 const AddCompanyModal: React.FC<AddCompanyModalProps> = ({ 
@@ -34,11 +39,14 @@ const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
   // en fonction de l'existence d'un id ou du `editingCompany`.
   // Determine current user role from localStorage. Only global admins (is_staff)
   // may create an administrator account en même temps que la compagnie.
-  let currentUser: any = null;
+  let currentUser: { is_staff?: boolean } | null = null;
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('user') : null;
-    currentUser = raw ? JSON.parse(raw) : null;
-  } catch (e) {
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    currentUser = parsed && typeof parsed === 'object'
+      ? parsed as { is_staff?: boolean }
+      : null;
+  } catch {
     currentUser = null;
   }
   const canCreateCompanyAdmin = !!(currentUser && currentUser.is_staff);
@@ -102,7 +110,7 @@ const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
 
     if (!formData.phone.trim()) {
       newErrors.phone = 'Le téléphone est requis';
-    } else if (!/^\+?[0-9\s\-\(\)]+$/.test(formData.phone)) {
+    } else if (!/^\+?[0-9\s\-()]+$/.test(formData.phone)) {
       newErrors.phone = 'Format de téléphone invalide';
     }
 
@@ -138,10 +146,10 @@ const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
     // Envoyer les données (incluant admin si renseigné et si l'utilisateur a le droit)
     setTimeout(() => {
       setIsLoading(false);
-      const payload: any = { ...formData };
+      const payload: CompanyFormPayload = { ...formData };
       if (canCreateCompanyAdmin && adminData.adminEmail) payload.admin_email = adminData.adminEmail;
       if (canCreateCompanyAdmin && adminData.adminPassword) payload.admin_password = adminData.adminPassword;
-      onSave(payload as any);
+      onSave(payload);
       onClose();
     }, 500);
   };

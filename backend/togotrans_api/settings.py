@@ -35,9 +35,14 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 # Defaults to localhost only: an unconfigured deployment must fail closed, not accept any Host header.
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
-if not DEBUG and SECRET_KEY == _INSECURE_SECRET_KEY_DEFAULT:
+if not DEBUG and (
+    not SECRET_KEY
+    or SECRET_KEY == _INSECURE_SECRET_KEY_DEFAULT
+    or len(SECRET_KEY) < 50
+):
     raise ImproperlyConfigured(
-        'SECRET_KEY doit etre defini via une variable d\'environnement en production.'
+        'SECRET_KEY doit contenir au moins 50 caractères et être définie via '
+        'une variable d\'environnement en production.'
     )
 
 for host in [
@@ -185,9 +190,15 @@ EVEX_AI_RATE_LIMIT = config('EVEX_AI_RATE_LIMIT', default='20/min')
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
+    'formatters': {
+        'json': {
+            '()': 'togotrans_api.json_logging.JsonFormatter',
+        },
+    },
     'handlers': {
         'console': {
             'class': 'logging.StreamHandler',
+            'formatter': 'json',
         },
     },
     'loggers': {
@@ -207,8 +218,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Django REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        'togotrans_api.authentication.ExpiringTokenAuthentication',
         'rest_framework.authentication.SessionAuthentication',
-        'rest_framework.authentication.TokenAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
@@ -225,8 +236,12 @@ REST_FRAMEWORK = {
     ],
 }
 
+AUTH_TOKEN_TTL_SECONDS = config('AUTH_TOKEN_TTL_SECONDS', default=86400, cast=int)
+if AUTH_TOKEN_TTL_SECONDS <= 0:
+    raise ImproperlyConfigured('AUTH_TOKEN_TTL_SECONDS doit être strictement positif.')
+
 # CORS settings
-CORS_ALLOWED_ORIGINS = [
+_DEVELOPMENT_ORIGINS = [
     "http://localhost:5173",
     "http://localhost:4173",
     "http://127.0.0.1:5173",
@@ -242,44 +257,39 @@ CORS_ALLOWED_ORIGINS = [
     "http://admin.evex-tg.local:5173",
     "http://compagnie.evex-tg.local:5173",
     "http://company.evex-tg.local:5173",
-    "https://admin.evex-tg.local",
-    "https://compagnie.evex-tg.local",
-    "https://company.evex-tg.local",
-    "http://admin.evex-tg.com:5173",
-    "http://compagnie.evex-tg.com:5173",
-    "http://company.evex-tg.com:5173",
+]
+_PRODUCTION_ORIGINS = [
+    "https://evex-tg.com",
+    "https://www.evex-tg.com",
     "https://admin.evex-tg.com",
     "https://compagnie.evex-tg.com",
     "https://company.evex-tg.com",
-    "exp://localhost:19000",
 ]
 
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r"^https?://([a-z0-9-]+\.)?evex-tg\.local(:\d+)?$",
-    r"^https?://([a-z0-9-]+\.)?evex-tg\.com(:\d+)?$",
-]
+_configured_cors = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
+CORS_ALLOWED_ORIGINS = list(_configured_cors) or (
+    _PRODUCTION_ORIGINS + _DEVELOPMENT_ORIGINS if DEBUG else _PRODUCTION_ORIGINS.copy()
+)
+CORS_ALLOWED_ORIGIN_REGEXES = (
+    [r"^https?://([a-z0-9-]+\.)?evex-tg\.local(:\d+)?$"] if DEBUG else []
+)
 
-# Add dynamic origins from environment if needed
+# Compatibilité avec la variable historique Render.
 _extra_cors = config('CORS_EXTRA_ORIGINS', default='')
 if _extra_cors:
     CORS_ALLOWED_ORIGINS += [o.strip() for o in _extra_cors.split(',') if o.strip()]
 
-# Allow all for local development (restrict in production)
 CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL', default=False, cast=bool)
+if not DEBUG and CORS_ALLOW_ALL_ORIGINS:
+    raise ImproperlyConfigured('CORS_ALLOW_ALL doit rester False en production.')
+if not DEBUG and any(not origin.startswith('https://') for origin in CORS_ALLOWED_ORIGINS):
+    raise ImproperlyConfigured('Toutes les origines CORS de production doivent utiliser HTTPS.')
+
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://admin.evex-tg.local:5173",
-    "http://compagnie.evex-tg.local:5173",
-    "http://company.evex-tg.local:5173",
-    "https://admin.evex-tg.local",
-    "https://compagnie.evex-tg.local",
-    "https://company.evex-tg.local",
-    "https://admin.evex-tg.com",
-    "https://compagnie.evex-tg.com",
-    "https://company.evex-tg.com",
-]
+_configured_csrf = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+CSRF_TRUSTED_ORIGINS = list(_configured_csrf) or (
+    _PRODUCTION_ORIGINS + _DEVELOPMENT_ORIGINS if DEBUG else _PRODUCTION_ORIGINS.copy()
+)
 # Configuration de la langue et du fuseau horaire
 LANGUAGE_CODE = 'fr-fr'
 TIME_ZONE = 'Africa/Lome'
@@ -357,6 +367,27 @@ SIEGE_PAYMENT_EXTENSION_MINUTES = config(
     cast=int,
 )
 BOOKING_CUTOFF_MINUTES = config('BOOKING_CUTOFF_MINUTES', default=30, cast=int)
+
+# Celery / Redis. Les tâches métier restent idempotentes et la base demeure
+# la source de vérité; Redis ne stocke que les messages et résultats temporaires.
+REDIS_URL = config('REDIS_URL', default='redis://127.0.0.1:6379/0')
+CELERY_BROKER_URL = REDIS_URL
+CELERY_RESULT_BACKEND = REDIS_URL
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = 300
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BEAT_SCHEDULE = {
+    'release-expired-seats-every-minute': {
+        'task': 'transport.release_expired_seats',
+        'schedule': 60.0,
+    },
+    'dispatch-outbox-every-ten-seconds': {
+        'task': 'payments.dispatch_outbox',
+        'schedule': 10.0,
+    },
+}
 
 # Intelligence assistée EVEX.
 # La clé reste exclusivement côté Django. Le mode fallback conserve les fonctions

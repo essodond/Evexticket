@@ -46,8 +46,8 @@ const GuichetLayout: React.FC = () => {
     try {
       setDashboard(await apiService.getGuichetDashboard());
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les informations du guichet.');
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : 'Impossible de charger les informations du guichet.');
     } finally {
       setLoading(false);
     }

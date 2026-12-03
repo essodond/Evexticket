@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -21,9 +20,9 @@ import {
   getPartnerCompanies,
   PartnerCompany,
 } from '../services/api';
-import { RootStackParamList } from '../types';
+import { MainTabScreenProps } from '../types';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'MainTabs'>;
+type Props = MainTabScreenProps<'Companies'>;
 
 export default function CompaniesScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
@@ -129,7 +128,7 @@ export default function CompaniesScreen({ navigation }: Props) {
               activeOpacity={0.88}
               style={styles.card}
               onPress={() =>
-                (navigation as any).navigate('CompanyDetails', {
+                navigation.navigate('CompanyDetails', {
                   companyId: item.id,
                 })
               }

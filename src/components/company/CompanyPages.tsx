@@ -93,8 +93,8 @@ export const CompanyProfilePage: React.FC = () => {
       await apiService.updateCompany(companyId, form as Partial<Company>);
       await refreshCompany();
       setMessage('Les informations de la compagnie ont été enregistrées.');
-    } catch (saveError: any) {
-      setError(saveError?.message || 'Impossible de modifier la compagnie.');
+    } catch (saveError: unknown) {
+      setError(errorMessage(saveError, 'Impossible de modifier la compagnie.'));
     } finally {
       setSaving(false);
     }
@@ -151,8 +151,8 @@ export const CompanyAgenciesPage: React.FC = () => {
       setCities(cityData);
       setAgents(agentData);
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les agences.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les agences.'));
     } finally {
       setLoading(false);
     }
@@ -171,8 +171,8 @@ export const CompanyAgenciesPage: React.FC = () => {
       await apiService.deactivateCompanyAgency(agency.id);
       setAgencies((current) => current.filter((item) => item.id !== agency.id));
       setMessage(`L’agence ${agency.nom} a été désactivée.`);
-    } catch (deleteError: any) {
-      setError(deleteError?.message || "Impossible de désactiver l'agence.");
+    } catch (deleteError: unknown) {
+      setError(errorMessage(deleteError, "Impossible de désactiver l'agence."));
     }
   };
 
@@ -243,8 +243,8 @@ export const CompanyAgencyDetailPage: React.FC = () => {
         agent.agence?.id === id ? (agent.guichet?.id || 'agency') : '',
       ])));
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || "Impossible de charger l'agence.");
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, "Impossible de charger l'agence."));
     }
   }, [id]);
 
@@ -257,8 +257,8 @@ export const CompanyAgencyDetailPage: React.FC = () => {
       await load();
       setMessage(updated.gestionnaire ? `${updated.gestionnaire.prenom} ${updated.gestionnaire.nom} dirige maintenant cette agence.` : 'Le gestionnaire a été retiré.');
       setError(null);
-    } catch (assignError: any) {
-      setError(assignError?.message || "Impossible d'affecter ce gestionnaire.");
+    } catch (assignError: unknown) {
+      setError(errorMessage(assignError, "Impossible d'affecter ce gestionnaire."));
     }
   };
 
@@ -268,8 +268,8 @@ export const CompanyAgencyDetailPage: React.FC = () => {
       await apiService.deactivateAgencyCounter(id, counter.id);
       setMessage(`Le guichet ${counter.code} a été désactivé. Ses agents restent dans l'agence sans guichet.`);
       await load();
-    } catch (deleteError: any) {
-      setError(deleteError?.message || 'Impossible de désactiver ce guichet.');
+    } catch (deleteError: unknown) {
+      setError(errorMessage(deleteError, 'Impossible de désactiver ce guichet.'));
     }
   };
 
@@ -288,8 +288,8 @@ export const CompanyAgencyDetailPage: React.FC = () => {
         ? `${agent.prenom} ${agent.nom} a été affecté${destination === 'agency' ? " à l'agence" : ' au guichet sélectionné'}.`
         : `${agent.prenom} ${agent.nom} n'est plus affecté à cette agence.`);
       await load();
-    } catch (assignError: any) {
-      setError(assignError?.message || "Impossible de modifier l'affectation de cet agent.");
+    } catch (assignError: unknown) {
+      setError(errorMessage(assignError, "Impossible de modifier l'affectation de cet agent."));
     } finally {
       setSavingAgentId(null);
     }
@@ -342,8 +342,8 @@ export const CompanyPersonnelPage: React.FC = () => {
     try {
       setAgents(await apiService.getGuichetAgents());
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger le personnel.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger le personnel.'));
     } finally {
       setLoading(false);
     }
@@ -358,8 +358,8 @@ export const CompanyPersonnelPage: React.FC = () => {
       const result = await apiService.setGuichetAgentActive(agent.id, !agent.actif);
       setAgents((current) => current.map((item) => item.id === agent.id ? { ...item, actif: result.actif } : item));
       setMessage(`${agent.prenom} ${agent.nom} a été ${result.actif ? 'activé' : 'désactivé'}.`);
-    } catch (toggleError: any) {
-      setError(toggleError?.message || 'Impossible de modifier ce compte.');
+    } catch (toggleError: unknown) {
+      setError(errorMessage(toggleError, 'Impossible de modifier ce compte.'));
     } finally {
       setTogglingId(null);
     }
@@ -384,7 +384,7 @@ export const CompanyBusesPage: React.FC = () => {
 
   useEffect(() => {
     if (!companyId) return;
-    apiService.getTrips(companyId).then(setRoutes).catch((loadError: any) => setError(loadError?.message || 'Impossible de charger les configurations de bus.'));
+    apiService.getTrips(companyId).then(setRoutes).catch((loadError: unknown) => setError(errorMessage(loadError, 'Impossible de charger les configurations de bus.')));
   }, [companyId]);
 
   const configurations = useMemo(() => {
@@ -434,8 +434,8 @@ export const CompanyRoutesPage: React.FC = () => {
       setRoutes(routeData);
       setCities(cityData);
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les trajets.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les trajets.'));
     }
   }, [companyId]);
 
@@ -445,8 +445,8 @@ export const CompanyRoutesPage: React.FC = () => {
     try {
       const updated = await apiService.updateTrip(route.id, { is_active: !route.is_active });
       setRoutes((current) => current.map((item) => item.id === route.id ? { ...item, ...updated } : item));
-    } catch (toggleError: any) {
-      setError(toggleError?.message || 'Impossible de modifier le statut du trajet.');
+    } catch (toggleError: unknown) {
+      setError(errorMessage(toggleError, 'Impossible de modifier le statut du trajet.'));
     }
   };
 
@@ -494,8 +494,8 @@ export const CompanyVoyagesPage: React.FC = () => {
       setTrips(tripData);
       setCities(cityData);
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les voyages.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les voyages.'));
     }
   }, [companyId]);
 
@@ -544,10 +544,10 @@ export const CompanyVoyageDetailPage: React.FC = () => {
     Promise.all([apiService.getScheduledTrip(tripId), apiService.getCompanyBookings(companyId)])
       .then(([tripData, bookingData]) => {
         setTrip(tripData);
-        const routeId = (tripData as any).trip_id || (tripData as any).trip || tripData.id;
+        const routeId = tripData.trip_id || tripData.id;
         setBookings(bookingData.filter((booking) => String(booking.trip) === String(routeId) && booking.travel_date === tripData.date));
       })
-      .catch((loadError: any) => setError(loadError?.message || 'Impossible de charger ce voyage.'));
+      .catch((loadError: unknown) => setError(errorMessage(loadError, 'Impossible de charger ce voyage.')));
   }, [companyId, id]);
 
   const soldSeats = trip ? Math.max(Number(trip.capacity || 0) - Number(trip.available_seats ?? trip.capacity), bookings.length) : 0;
@@ -582,8 +582,8 @@ export const CompanyTicketsPage: React.FC = () => {
     try {
       setTickets(await apiService.getCompanyTickets(filters));
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les billets.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les billets.'));
     } finally {
       setLoading(false);
     }
@@ -635,8 +635,8 @@ export const CompanyTicketsPage: React.FC = () => {
       const result = await apiService.actionCompanyTicket(ticket.source, ticket.id, action, reason, changes);
       await Promise.all([loadTickets(), loadOperations()]);
       window.alert(result.detail);
-    } catch (actionError: any) {
-      setError(actionError?.message || 'Opération impossible sur ce billet.');
+    } catch (actionError: unknown) {
+      setError(errorMessage(actionError, 'Opération impossible sur ce billet.'));
     }
   };
 
@@ -683,7 +683,7 @@ export const CompanyRevenuePage: React.FC = () => {
 
   useEffect(() => {
     if (!companyId) return;
-    apiService.getCompanyStats(companyId).then(setStats).catch((loadError: any) => setError(loadError?.message || 'Impossible de charger les revenus.'));
+    apiService.getCompanyStats(companyId).then(setStats).catch((loadError: unknown) => setError(errorMessage(loadError, 'Impossible de charger les revenus.')));
   }, [companyId]);
 
   return (
@@ -716,3 +716,5 @@ const Field: React.FC<{ label: string; value: string; onChange: (value: string) 
 const StatusBadge: React.FC<{ active: boolean }> = ({ active }) => (
   <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{active ? 'Actif' : 'Désactivé'}</span>
 );
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;

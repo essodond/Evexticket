@@ -2,6 +2,8 @@
 
 Date : 27/11/2026 (Africa/Lome)
 
+> Cette matrice est la photographie de l'audit initial du 27/11/2026. Elle n'est pas un état de livraison courant; les corrections et preuves postérieures sont consolidées dans `docs/SUIVI.md`.
+
 | Référence | Exigence | Statut | Priorité | Preuve synthétique |
 |---|---|---|---|---|
 | §3, §4 | Monolithe Django/DRF | `IMPLEMENTED_PARTIALLY` | P2 | Monolithe réel, mais responsabilités concentrées dans `transport` |

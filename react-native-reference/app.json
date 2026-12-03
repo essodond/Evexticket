@@ -4,10 +4,10 @@
     "slug": "evex-ticket",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/logo.png",
+    "icon": "./assets/app-icon-sdk58.png",
     "userInterfaceStyle": "light",
     "extra": {
-      "EXPO_PUBLIC_API_BASE_URL": "https://api.evex-tg.com/api",
+      "EXPO_PUBLIC_API_BASE_URL": "https://api.evex-tg.com/api/v1",
       "eas": {
         "projectId": "acf02b91-e1aa-4041-b503-e80693a2790a"
       }
@@ -44,7 +44,7 @@
         "android.permission.READ_MEDIA_AUDIO"
       ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/logo.png",
+        "foregroundImage": "./assets/app-icon-sdk58.png",
         "backgroundColor": "#FFFFFF"
       }
     },
@@ -66,19 +66,6 @@
           "androidSpeechServicePackages": [
             "com.google.android.googlequicksearchbox"
           ]
-        }
-      ],
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "compileSdkVersion": 34,
-            "targetSdkVersion": 34,
-            "buildToolsVersion": "34.0.0"
-          },
-          "ios": {
-            "deploymentTarget": "16.4"
-          }
         }
       ],
       [

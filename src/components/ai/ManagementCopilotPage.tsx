@@ -22,6 +22,10 @@ import apiService, {
   AICopilotResponse,
   AIReviewAnalysis,
   AITripInsights,
+  Booking,
+  PlatformAdminTicket,
+  PlatformAdminVoyage,
+  ScheduledTrip,
 } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -36,6 +40,14 @@ interface TripForecastRow extends AITripInsights {
 }
 
 const money = (value: number) => `${Number(value || 0).toLocaleString('fr-FR')} FCFA`;
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+const rateLimitDetails = (error: unknown) => {
+  if (!error || typeof error !== 'object') return null;
+  const candidate = error as { status?: unknown; retryAfterSeconds?: unknown };
+  if (candidate.status !== 429) return null;
+  const retryAfter = Number(candidate.retryAfterSeconds);
+  return Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60;
+};
 
 const MetricCard: React.FC<{
   icon: React.ReactNode;
@@ -75,11 +87,10 @@ const ManagementCopilotPage: React.FC<Props> = ({ scope }) => {
     try {
       setCopilot(await apiService.askManagementCopilot(clean));
       setLastAnalyzedQuestion(clean);
-    } catch (askError: any) {
-      if (askError?.status === 429) {
-        setCooldownSeconds(Number(askError.retryAfterSeconds || 60));
-      }
-      setError(askError?.message || 'Le copilote ne répond pas pour le moment.');
+    } catch (askError: unknown) {
+      const retryAfter = rateLimitDetails(askError);
+      if (retryAfter) setCooldownSeconds(retryAfter);
+      setError(errorMessage(askError, 'Le copilote ne répond pas pour le moment.'));
     } finally {
       setAsking(false);
     }
@@ -97,40 +108,42 @@ const ManagementCopilotPage: React.FC<Props> = ({ scope }) => {
         scope === 'admin'
           ? apiService.getPlatformAdminTickets({ source: 'booking' })
           : apiService.getCompanyBookings(companyId),
-        apiService.askManagementCopilot('Résume la situation et les priorités du jour.').catch((copilotError: any) => {
-          if (copilotError?.status === 429) {
-            setCooldownSeconds(Number(copilotError.retryAfterSeconds || 60));
-          }
-          setError(copilotError?.message || 'Le copilote ne répond pas pour le moment.');
+        apiService.askManagementCopilot('Résume la situation et les priorités du jour.').catch((copilotError: unknown) => {
+          const retryAfter = rateLimitDetails(copilotError);
+          if (retryAfter) setCooldownSeconds(retryAfter);
+          setError(errorMessage(copilotError, 'Le copilote ne répond pas pour le moment.'));
           return null;
         }),
       ]);
       setReviews(reviewResult);
       if (initialCopilot) setCopilot(initialCopilot);
 
-      const tripRows = rawTrips
-        .filter((trip: any) => !trip.is_past && (!trip.date || trip.date >= new Date().toISOString().slice(0, 10)))
+      const tripRows: Array<PlatformAdminVoyage | ScheduledTrip> = rawTrips
+        .filter((trip) => !('is_past' in trip) || !trip.is_past)
+        .filter((trip) => !trip.date || trip.date >= new Date().toISOString().slice(0, 10))
         .slice(0, 8);
       const insightResults = await Promise.allSettled(
-        tripRows.map((trip: any) => apiService.getAITripInsights(trip.id))
+        tripRows.map((trip) => apiService.getAITripInsights(trip.id))
       );
       setForecasts(
         insightResults.flatMap((result, index) => {
           if (result.status !== 'fulfilled') return [];
-          const trip: any = tripRows[index];
+          const trip = tripRows[index];
           return [{
             ...result.value,
-            route: trip.route || `${trip.departure_city_name || trip.departure_city} → ${trip.arrival_city_name || trip.arrival_city}`,
+            route: 'route' in trip
+              ? trip.route
+              : `${trip.departure_city_name || trip.departure_city} → ${trip.arrival_city_name || trip.arrival_city}`,
             date: trip.date,
             departureTime: trip.departure_time,
           }];
         })
       );
 
-      const bookingIds = rawTickets
-        .filter((ticket: any) => !ticket.source || ['booking', 'mobile'].includes(ticket.source))
+      const bookingIds = (rawTickets as Array<Booking | PlatformAdminTicket>)
+        .filter((ticket) => !('source' in ticket) || ['booking', 'mobile'].includes(ticket.source))
         .slice(0, 15)
-        .map((ticket: any) => ticket.id as ApiId)
+        .map((ticket) => ticket.id)
         .filter((id): id is ApiId => id !== null && id !== undefined && id !== '');
       const riskResults = await Promise.allSettled(
         bookingIds.map((id) => apiService.getAIBookingRisk(id))
@@ -140,8 +153,8 @@ const ManagementCopilotPage: React.FC<Props> = ({ scope }) => {
           .flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
           .sort((a, b) => b.score - a.score)
       );
-    } catch (loadError: any) {
-      setError(loadError?.message || 'Impossible de charger les analyses.');
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError, 'Impossible de charger les analyses.'));
     } finally {
       setLoading(false);
     }
@@ -170,8 +183,8 @@ const ManagementCopilotPage: React.FC<Props> = ({ scope }) => {
       setForecasts((current) =>
         current.map((item) => String(item.scheduled_trip_id) === String(tripId) ? { ...item, ...updated } : item)
       );
-    } catch (delayError: any) {
-      setError(delayError?.message || 'Impossible de signaler le retard.');
+    } catch (delayError: unknown) {
+      setError(errorMessage(delayError, 'Impossible de signaler le retard.'));
     }
   };
 

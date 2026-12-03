@@ -22,9 +22,9 @@ export default function MyTicketsMobile() {
           const dateB = new Date(b.travel_date || '').getTime();
           return dateB - dateA;
         }));
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Erreur:', err);
-        setError(err.message || 'Impossible de charger vos tickets');
+        setError(err instanceof Error ? err.message : 'Impossible de charger vos tickets');
       } finally {
         setLoading(false);
       }
@@ -51,8 +51,8 @@ export default function MyTicketsMobile() {
     try {
       await apiService.cancelBooking(bookingId);
       setBookings(prev => prev.filter(b => b.id !== bookingId));
-    } catch (err: any) {
-      alert('Erreur: ' + (err.message || 'Impossible de supprimer'));
+    } catch (err: unknown) {
+      alert('Erreur: ' + (err instanceof Error ? err.message : 'Impossible de supprimer'));
     }
   };
 

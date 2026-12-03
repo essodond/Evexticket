@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import apiService from '../services/api';
+import apiService, { GuichetAgent } from '../services/api';
 
-interface Props { open: boolean; onClose: () => void; onCreated?: (agent:any)=>void }
+interface Props { open: boolean; onClose: () => void; onCreated?: (agent: GuichetAgent) => void }
 
 const CreateGuichetModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
   const [nom, setNom] = useState('');
@@ -26,8 +26,8 @@ const CreateGuichetModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
       setPassword('');
       onCreated?.(resp);
       onClose();
-    } catch (err:any) {
-      setError(err?.message || 'Erreur');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erreur');
     } finally { setLoading(false); }
   };
 

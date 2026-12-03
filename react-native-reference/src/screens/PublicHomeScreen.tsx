@@ -17,7 +17,7 @@ import { RootStackParamList } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PublicHome'>;
 
-const features = [
+const features: Array<{ icon: React.ComponentProps<typeof Ionicons>['name']; label: string }> = [
   { icon: 'bus', label: 'Trajets multiples' },
   { icon: 'shield-checkmark', label: '100% sécurisé' },
   { icon: 'card', label: 'Paiement facile' },
@@ -35,7 +35,7 @@ export default function PublicHomeScreen({ navigation }: Props) {
             {features.map((feature, index) => (
               <View key={index} style={styles.featureCard}>
                 <View style={styles.featureIcon}>
-                  <Ionicons name={feature.icon as any} size={24} color={COLORS.primary} />
+                  <Ionicons name={feature.icon} size={24} color={COLORS.primary} />
                 </View>
                 <Text style={styles.featureLabel}>{feature.label}</Text>
               </View>

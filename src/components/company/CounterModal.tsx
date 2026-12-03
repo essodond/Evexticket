@@ -48,8 +48,8 @@ const CounterModal: React.FC<CounterModalProps> = ({
         ? await apiService.updateAgencyCounter(agencyId, counter.id, payload)
         : await apiService.createAgencyCounter(agencyId, payload);
       onSaved(saved);
-    } catch (saveError: any) {
-      setError(saveError?.message || "Impossible d'enregistrer ce guichet.");
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : "Impossible d'enregistrer ce guichet.");
     } finally {
       setSaving(false);
     }

@@ -1,5 +1,16 @@
 import { BoardingZone, StationDestination, TripStop } from '../types';
 
+interface StationPayload {
+  trip_info?: StationPayload;
+  trip_details?: StationPayload;
+  departure_station?: StationDestination;
+  departure_city_name?: string;
+  from?: string;
+  stops?: TripStop[];
+  origin_stop?: string | number;
+  origin_stop_id?: string | number;
+}
+
 const finiteCoordinate = (value: unknown) => {
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : null;
@@ -43,7 +54,8 @@ const stationFromZone = (
   };
 };
 
-export function findDepartureStation(payload: any): StationDestination | null {
+export function findDepartureStation(value: unknown): StationDestination | null {
+  const payload = (value && typeof value === 'object' ? value : {}) as StationPayload;
   const tripInfo = payload?.trip_info || payload?.trip_details || payload || {};
   const direct = tripInfo.departure_station || payload?.departure_station;
   if (direct) {
@@ -53,7 +65,7 @@ export function findDepartureStation(payload: any): StationDestination | null {
       return {
         id: direct.id ? String(direct.id) : undefined,
         name: direct.name || 'Gare de départ',
-        address: direct.address || direct.description || '',
+        address: direct.address || '',
         city_name:
           direct.city_name ||
           tripInfo.departure_city_name ||

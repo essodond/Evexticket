@@ -4,6 +4,33 @@ import { Loader2, Mic, MicOff, Search, Sparkles, Volume2 } from 'lucide-react';
 import apiService, { AIVoiceCommandResponse } from '../../services/api';
 import GuichetPageShell from './GuichetPageShell';
 
+interface SpeechRecognitionResultLike {
+  0?: { transcript?: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+type SpeechWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+};
+
+const speechWindow = () => window as SpeechWindow;
+
 const GuichetVoiceAssistantPage: React.FC = () => {
   const [transcript, setTranscript] = useState('');
   const [listening, setListening] = useState(false);
@@ -12,12 +39,12 @@ const GuichetVoiceAssistantPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const recognitionSupported = useMemo(
-    () => typeof window !== 'undefined' && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition),
+    () => typeof window !== 'undefined' && Boolean(speechWindow().SpeechRecognition || speechWindow().webkitSpeechRecognition),
     []
   );
 
   const startListening = () => {
-    const Recognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const Recognition = speechWindow().SpeechRecognition || speechWindow().webkitSpeechRecognition;
     if (!Recognition) {
       setError('La reconnaissance vocale n’est pas disponible dans ce navigateur. Vous pouvez dicter avec le clavier ou écrire la demande.');
       return;
@@ -27,9 +54,9 @@ const GuichetVoiceAssistantPage: React.FC = () => {
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.onstart = () => { setListening(true); setError(null); };
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event) => {
       const value = Array.from(event.results)
-        .map((item: any) => item[0]?.transcript || '')
+        .map((item) => item[0]?.transcript || '')
         .join(' ');
       setTranscript(value);
     };
@@ -44,8 +71,8 @@ const GuichetVoiceAssistantPage: React.FC = () => {
     setError(null);
     try {
       setResult(await apiService.interpretGuichetVoiceCommand(transcript.trim()));
-    } catch (interpretError: any) {
-      setError(interpretError?.message || 'Impossible d’interpréter cette demande.');
+    } catch (interpretError: unknown) {
+      setError(interpretError instanceof Error ? interpretError.message : 'Impossible d’interpréter cette demande.');
     } finally {
       setLoading(false);
     }

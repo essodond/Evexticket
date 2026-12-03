@@ -3,12 +3,14 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useRef, useState } from 'react';
 import {
   FlatList,
+  FlatListProps,
   Image,
   ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
-  View
+  View,
+  ListRenderItemInfo,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/Button';
@@ -40,6 +42,7 @@ const slides = [
     image: 'https://images.unsplash.com/photo-1731135227461-b5d5e709f0cf?w=800',
   },
 ];
+type OnboardingSlide = (typeof slides)[number];
 
 export default function OnboardingScreen({ navigation }: Props) {
   const { width, height } = useWindowDimensions();
@@ -61,13 +64,15 @@ export default function OnboardingScreen({ navigation }: Props) {
     navigation.replace('PublicHome');
   };
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+  const onViewableItemsChanged = useRef<
+    NonNullable<FlatListProps<OnboardingSlide>['onViewableItemsChanged']>
+  >(({ viewableItems }) => {
     if (viewableItems.length > 0) {
-      setCurrentIndex(viewableItems[0].index);
+      setCurrentIndex(viewableItems[0].index ?? 0);
     }
   }).current;
 
-  const renderItem = ({ item }: any) => (
+  const renderItem = ({ item }: ListRenderItemInfo<OnboardingSlide>) => (
     <ScrollView style={{ width }} contentContainerStyle={styles.slide} showsVerticalScrollIndicator={false}>
       <View style={[styles.imageContainer, { height: height * 0.24 }]}>
         <Image source={{ uri: item.image }} style={styles.image} />

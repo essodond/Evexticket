@@ -18,9 +18,9 @@ export default function MyTicketsPage() {
         setLoading(true);
         const data = await apiService.getMyBookings();
         setBookings(Array.isArray(data) ? data : []);
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Erreur chargement tickets:', err);
-        setError(err.message || 'Impossible de charger vos tickets');
+        setError(err instanceof Error ? err.message : 'Impossible de charger vos tickets');
       } finally {
         setLoading(false);
       }
@@ -39,7 +39,7 @@ export default function MyTicketsPage() {
   };
 
   const filteredBookings = bookings.filter((b) => {
-    const date = b.travel_date || (b as any).scheduled_trip_date || '';
+    const date = b.travel_date || b.scheduled_trip_date || '';
     if (filter === 'upcoming') return !isTravelPassed(date);
     if (filter === 'past') return isTravelPassed(date);
     return true;
@@ -50,14 +50,14 @@ export default function MyTicketsPage() {
     try {
       await apiService.cancelBooking(bookingId);
       setBookings(prev => prev.filter(b => b.id !== bookingId));
-    } catch (err: any) {
-      alert('Erreur lors de l\'annulation: ' + (err.message || 'Impossible d\'annuler'));
+    } catch (err: unknown) {
+      alert('Erreur lors de l\'annulation: ' + (err instanceof Error ? err.message : 'Impossible d\'annuler'));
     }
   };
 
   const sortedBookings = [...filteredBookings].sort((a, b) => {
-    const dateA = a.travel_date || (a as any).scheduled_trip_date || '';
-    const dateB = b.travel_date || (b as any).scheduled_trip_date || '';
+    const dateA = a.travel_date || a.scheduled_trip_date || '';
+    const dateB = b.travel_date || b.scheduled_trip_date || '';
     return new Date(dateB).getTime() - new Date(dateA).getTime();
   });
 
@@ -91,13 +91,12 @@ export default function MyTicketsPage() {
 
         {/* Stats cards */}
         {bookings.length > 0 && (() => {
-          const upcomingCount = bookings.filter(b => !isTravelPassed(b.travel_date || (b as any).scheduled_trip_date || '')).length;
-          const pastCount = bookings.filter(b => isTravelPassed(b.travel_date || (b as any).scheduled_trip_date || '')).length;
+          const upcomingCount = bookings.filter(b => !isTravelPassed(b.travel_date || b.scheduled_trip_date || '')).length;
           const totalSpent = bookings.reduce((sum, b) => sum + Number(b.total_price || 0), 0);
           // Most frequent route
           const routes = bookings.map(b => {
-            const td = b.trip_details || ({} as any);
-            return `${td.departure_city_name || '?'} → ${td.arrival_city_name || '?'}`;
+            const td = b.trip_details;
+            return `${td?.departure_city_name || '?'} → ${td?.arrival_city_name || '?'}`;
           });
           const routeCount: Record<string, number> = {};
           routes.forEach(r => { routeCount[r] = (routeCount[r] || 0) + 1; });
@@ -149,12 +148,12 @@ export default function MyTicketsPage() {
         <div className="flex gap-2 mb-5">
           {[
             { key: 'all', label: 'Tous', count: bookings.length },
-            { key: 'upcoming', label: 'À venir', count: bookings.filter(b => !isTravelPassed(b.travel_date || (b as any).scheduled_trip_date || '')).length },
-            { key: 'past', label: 'Passés', count: bookings.filter(b => isTravelPassed(b.travel_date || (b as any).scheduled_trip_date || '')).length },
+            { key: 'upcoming', label: 'À venir', count: bookings.filter(b => !isTravelPassed(b.travel_date || b.scheduled_trip_date || '')).length },
+            { key: 'past', label: 'Passés', count: bookings.filter(b => isTravelPassed(b.travel_date || b.scheduled_trip_date || '')).length },
           ].map((f) => (
             <button
               key={f.key}
-              onClick={() => setFilter(f.key as any)}
+              onClick={() => setFilter(f.key as typeof filter)}
               className={`px-5 py-2.5 rounded-full text-sm font-medium transition-all ${
                 filter === f.key
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-200'
@@ -196,14 +195,14 @@ export default function MyTicketsPage() {
         ) : (
           <div className="space-y-6">
             {sortedBookings.map((booking) => {
-              const tripDetails = booking.trip_details || ({} as any);
-              const date = booking.travel_date || (booking as any).scheduled_trip_date || '';
+              const tripDetails = booking.trip_details;
+              const date = booking.travel_date || booking.scheduled_trip_date || '';
               const isPast = isTravelPassed(date);
-              const from = tripDetails.departure_city_name || tripDetails.departure_city_display || '—';
-              const to = tripDetails.arrival_city_name || tripDetails.arrival_city_display || '—';
-              const depTime = formatTime(tripDetails.departure_time || '');
-              const arrTime = formatTime(tripDetails.arrival_time || '');
-              const company = tripDetails.company_name || 'Compagnie';
+              const from = tripDetails?.departure_city_name || tripDetails?.departure_city_display || '—';
+              const to = tripDetails?.arrival_city_name || tripDetails?.arrival_city_display || '—';
+              const depTime = formatTime(tripDetails?.departure_time || '');
+              const arrTime = formatTime(tripDetails?.arrival_time || '');
+              const company = tripDetails?.company_name || 'Compagnie';
               const price = Number(booking.total_price).toLocaleString();
               const seatNum = booking.seat_number || '—';
               const ticketNo = `EVX-${String(booking.id).padStart(5, '0')}`;
@@ -287,13 +286,17 @@ export default function MyTicketsPage() {
                           {/* Right: QR Code only */}
                           <div className="flex flex-col items-center justify-center flex-shrink-0">
                             <div className={`p-2 bg-white rounded-lg border ${isPast ? 'border-gray-200 opacity-50' : 'border-gray-200'}`}>
-                              <QRCodeSVG
-                                value={`EVEX-${booking.id}-${seatNum}-${from}-${to}-${dateLabel}`}
-                                size={80}
-                                level="L"
-                                bgColor="transparent"
-                                fgColor={isPast ? '#9ca3af' : '#1e3a5f'}
-                              />
+                              {booking.qr_payload ? (
+                                <QRCodeSVG
+                                  value={JSON.stringify(booking.qr_payload)}
+                                  size={80}
+                                  level="L"
+                                  bgColor="transparent"
+                                  fgColor={isPast ? '#9ca3af' : '#1e3a5f'}
+                                />
+                              ) : (
+                                <TicketX size={56} className="text-red-300" aria-label="QR indisponible" />
+                              )}
                             </div>
                             <p className="text-[8px] text-gray-400 mt-1 uppercase tracking-widest">{ticketNo}</p>
                           </div>

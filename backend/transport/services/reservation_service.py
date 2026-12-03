@@ -188,6 +188,9 @@ def confirmer_paiement(reference_evex, transaction_id_qos):
         _recalculate_availability(reservation.voyage)
 
         declencher_reversement(reservation)
+        from payments.outbox import enqueue_payment_confirmed
+
+        enqueue_payment_confirmed(reservation)
         logger.info("Payment confirmation finished reference=%s", reference_evex)
         return reservation, False
 

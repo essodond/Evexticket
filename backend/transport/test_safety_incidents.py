@@ -151,7 +151,7 @@ class SafetyIncidentApiTests(TestCase):
 
     def test_ticket_holder_can_report_but_unverified_alert_does_not_suspend_sales(self):
         anonymous = self.report()
-        self.assertEqual(anonymous.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(anonymous.status_code, status.HTTP_401_UNAUTHORIZED)
 
         self.authenticate(self.passenger)
         passenger = self.report({**self.payload, 'idempotency_key': str(uuid.uuid4())})

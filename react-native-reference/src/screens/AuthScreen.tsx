@@ -193,54 +193,6 @@ export default function AuthScreen({ navigation }: Props) {
             </View>
           </View>
         );
-      case 3:
-        return (
-          <View style={styles.stepContainer}>
-            <EvexBusHeader />
-            <Text style={styles.stepTitle}>Code PIN</Text>
-            <Text style={styles.stepSubtitle}>Créez votre code PIN à 4 chiffres</Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Code PIN de sécurité</Text>
-              <TextInput
-                style={styles.grayInput}
-                placeholder="••••"
-                placeholderTextColor="#A0AAB5"
-                value={pin}
-                onChangeText={(t) => setPin(t.replace(/\D/g, '').slice(0, 4))}
-                keyboardType="number-pad"
-                secureTextEntry
-                maxLength={4}
-                textAlign="center"
-              />
-            </View>
-
-            {/* Illustration Clé */}
-            <View style={styles.illustrationContainer}>
-              <Text style={styles.illustrationLabel}>Sécurité</Text>
-              <Ionicons name="key-outline" size={90} color="#F59E0B" style={{ transform: [{ rotate: '-45deg' }] }} />
-            </View>
-          </View>
-        );
-      case 4:
-        return (
-          <View style={styles.stepContainer}>
-            <EvexBusHeader />
-            <Text style={styles.stepTitle}>Confirmation Gratuite</Text>
-
-            <View style={styles.phoneConfirmationBox}>
-              <Text style={styles.phoneConfirmationText}>Verification :</Text>
-              <Text style={styles.phoneDisplay}>{formatTgPhone(phone || '')}</Text>
-            </View>
-
-            <Text style={styles.stepSubtitle}>C'est presque fini !</Text>
-
-            {/* Illustration Ticket */}
-            <View style={styles.illustrationContainer}>
-              <Ionicons name="ticket-outline" size={90} color="#28A745" />
-            </View>
-          </View>
-        );
       default:
         return null;
     }
